@@ -10,25 +10,26 @@ const LEVELS = ['unknown', 'little', 'good', 'great']
 
 export function parseQuiz(text) {
   const out = { cadeira: '', data: '', feitas: 0, certas: 0, topicos: [], erros: [], duvidas: [], niveis: [] }
+  const KEYS = ['cadeira', 'data', 'feitas', 'certas', 'topicos', 'erros', 'duvidas', 'niveis']
+  // Algumas cópias perdem as quebras de linha: repõe-nas antes de cada palavra-chave.
+  const fixed = text.replace(/\s+(cadeira|data|feitas|certas|t[óo]picos|erros|d[úu]vidas|n[íi]veis)\s*:/gi, '\n$1:')
   let section = null
-  for (const raw of text.split('\n')) {
+  for (const raw of fixed.split('\n')) {
     const line = raw.trim()
     if (!line || line.startsWith('```') || norm(line) === 'quiz') continue
-    const isItem = /^[-*•]\s*/.test(line)
-    const m = !isItem && line.match(/^([^:|]+):\s*(.*)$/)
-    if (m) {
-      const k = norm(m[1]), v = m[2].trim()
+    const bullet = /^[-*•]\s*/.test(line)
+    const m = !bullet && line.match(/^([^:|]+):\s*(.*)$/)
+    const k = m ? norm(m[1]) : ''
+    if (m && KEYS.includes(k)) {
+      const v = m[2].trim()
       if (k === 'cadeira') { out.cadeira = v; section = null }
       else if (k === 'data') { out.data = v; section = null }
       else if (k === 'feitas') { out.feitas = num(v); section = null }
       else if (k === 'certas') { out.certas = num(v); section = null }
-      else if (k === 'topicos') section = 'topicos'
-      else if (k === 'erros') section = 'erros'
-      else if (k === 'duvidas') section = 'duvidas'
-      else if (k === 'niveis') section = 'niveis'
+      else section = k
       continue
     }
-    if (section && isItem) {
+    if (section && (bullet || line.includes('|'))) {
       const p = line.replace(/^[-*•]\s*/, '').split('|').map(x => x.trim())
       if (section === 'topicos' && p[0]) out.topicos.push({ name: p[0], done: num(p[1]), correct: num(p[2]) })
       if (section === 'erros' && p[0]) out.erros.push({ topic: p[0], question: p[1] || '', answered: p[2] || '', right: p[3] || '' })
@@ -48,10 +49,13 @@ function findSubject(name) {
     || null
 }
 
+const core = s => norm((s || '').replace(/\([^)]*\)/g, ''))
+
 function findTopic(list, name) {
-  const n = norm(name)
+  const n = norm(name), c = core(name)
   return list.find(t => norm(t.name) === n)
-    || list.find(t => norm(t.name).includes(n) || n.includes(norm(t.name)))
+    || (c && list.find(t => core(t.name) === c))
+    || (c && list.find(t => { const k = core(t.name); return k && (k.includes(c) || c.includes(k)) }))
     || null
 }
 
@@ -64,38 +68,48 @@ export function analyseQuiz(text) {
   const topicsMap = read('topics', {})
   const storeKey = topicsMap[subject.key] ? subject.key : (topicsMap[subject.name] ? subject.name : subject.key)
   const list = topicsMap[storeKey] || []
-  const unmatched = new Set()
   const suggestions = []
-  const lookup = name => { const t = findTopic(list, name); if (!t) unmatched.add(name); return t }
+  const newTopics = []
+
+  const stat = name => parsed.topicos.find(x => core(x.name) === core(name))
+  const capLevel = (name, level) => { const st = stat(name); return st && st.done < 4 && level === 4 ? 3 : level }
+  const fromStats = st => {
+    if (!st || st.done < 2) return null
+    const a = st.correct / st.done
+    return a < 0.4 ? 'unknown' : a < 0.7 ? 'little' : 'good'
+  }
+  const addNew = (name, to) => {
+    if (name && !newTopics.some(n => core(n.name) === core(name))) newTopics.push({ name, to })
+  }
 
   parsed.topicos.forEach(x => {
-    const t = lookup(x.name)
-    if (!t || x.done < 2) return
+    const t = findTopic(list, x.name)
+    if (!t) { addNew(x.name, fromStats(x) || 'unknown'); return }
+    if (x.done < 2) return
     const acc = x.correct / x.done
     if (acc < 0.6 && ['good', 'great'].includes(t.confidence)) {
       suggestions.push({ topicId: t.id, name: t.name, to: 'little', why: `${x.correct}/${x.done} certas` })
-    } else if (acc >= 0.9 && ['unknown', 'little'].includes(t.confidence)) {
+    } else if (acc >= 0.9 && x.done >= 4 && ['unknown', 'little'].includes(t.confidence)) {
       suggestions.push({ topicId: t.id, name: t.name, to: 'good', why: `${x.correct}/${x.done} certas` })
     }
   })
-  parsed.erros.forEach(x => lookup(x.topic))
-  parsed.duvidas.forEach(x => lookup(x.topic))
+  parsed.erros.forEach(x => { if (!findTopic(list, x.topic)) addNew(x.topic, fromStats(stat(x.topic)) || 'little') })
+  parsed.duvidas.forEach(x => { if (!findTopic(list, x.topic)) addNew(x.topic, fromStats(stat(x.topic)) || 'little') })
 
-  // Níveis indicados pelo Gemini (1 a 4; em branco = ignorar). Sobrepõem-se à sugestão pelas notas.
-  const newTopics = []
   parsed.niveis.forEach(x => {
     if (!x.level) return
-    const to = LEVELS[x.level - 1]
+    const to = LEVELS[capLevel(x.name, x.level) - 1]
     const t = findTopic(list, x.name)
     if (!t) {
-      if (!newTopics.some(n => norm(n.name) === norm(x.name))) newTopics.push({ name: x.name, to })
+      const i = newTopics.findIndex(n => core(n.name) === core(x.name))
+      if (i >= 0) newTopics[i].to = to; else addNew(x.name, to)
       return
     }
     const i = suggestions.findIndex(s => s.topicId === t.id)
     if (i >= 0) suggestions.splice(i, 1)
     if ((t.confidence || 'unknown') !== to) suggestions.push({ topicId: t.id, name: t.name, to, why: 'nível indicado pelo Gemini' })
   })
-  return { ok: true, parsed, subject, storeKey, unmatched: [...unmatched], suggestions, newTopics }
+  return { ok: true, parsed, subject, storeKey, unmatched: [], suggestions, newTopics }
 }
 
 export function commitQuiz(an, acceptedTopicIds = [], acceptedNew = []) {
@@ -103,7 +117,22 @@ export function commitQuiz(an, acceptedTopicIds = [], acceptedNew = []) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(parsed.data) ? parsed.data : new Date().toISOString().slice(0, 10)
   const quizId = `${subject.key}-${date}-${parsed.feitas}-${parsed.certas}`
   const topicsMap = read('topics', {})
-  const list = topicsMap[storeKey] || []
+  let list = topicsMap[storeKey] || []
+
+  let changed = false
+  const acc = new Set(acceptedTopicIds.map(String))
+  if (acc.size > 0) {
+    const sug = new Map(an.suggestions.map(s => [String(s.topicId), s.to]))
+    list = list.map(t => acc.has(String(t.id)) && sug.has(String(t.id)) ? { ...t, confidence: sug.get(String(t.id)) } : t)
+    changed = true
+  }
+  const add = an.newTopics.filter(n => acceptedNew.includes(n.name))
+  if (add.length > 0) {
+    const base = Date.now()
+    list = [...list, ...add.map((n, i) => ({ id: base + i, name: n.name, confidence: n.to }))]
+    changed = true
+  }
+  if (changed) { topicsMap[storeKey] = list; write('topics', topicsMap) }
 
   const log = read('quiz-log', []).filter(q => q.id !== quizId)
   log.push({
@@ -127,19 +156,6 @@ export function commitQuiz(an, acceptedTopicIds = [], acceptedNew = []) {
   parsed.topicos.forEach(x => { const t = findTopic(list, x.name); if (t && x.done >= 2 && x.correct / x.done < 0.7) toReview.set(t.id, t) })
   toReview.forEach(t => { try { scheduleReviews(subject.key, t) } catch {} })
 
-  let next = list, changed = false
-  const acc = new Set(acceptedTopicIds.map(String))
-  if (acc.size > 0) {
-    const sug = new Map(an.suggestions.map(s => [String(s.topicId), s.to]))
-    next = next.map(t => acc.has(String(t.id)) && sug.has(String(t.id)) ? { ...t, confidence: sug.get(String(t.id)) } : t)
-    changed = true
-  }
-  const add = an.newTopics.filter(n => acceptedNew.includes(n.name))
-  if (add.length > 0) {
-    next = [...next, ...add.map((n, i) => ({ id: Date.now() + i, name: n.name, confidence: n.to }))]
-    changed = true
-  }
-  if (changed) { topicsMap[storeKey] = next; write('topics', topicsMap) }
   return { errors: parsed.erros.length, doubts: parsed.duvidas.length, reviews: toReview.size, added: add.length }
 }
 
@@ -178,7 +194,7 @@ export function buildPrompt() {
     const t = (topics[s.key] || topics[s.name] || []).map(x => x.name)
     return `- ${s.name}${t.length ? ` (tópicos: ${t.join('; ')})` : ''}`
   })
-  return `Com base neste quiz (e nos quizzes anteriores desta conversa), responde APENAS com este bloco, sem mais texto:
+  return `Com base neste quiz (e nos quizzes anteriores desta conversa), responde APENAS com este bloco, dentro de um bloco de código, sem mais texto:
 
 QUIZ
 cadeira: <nome da cadeira>

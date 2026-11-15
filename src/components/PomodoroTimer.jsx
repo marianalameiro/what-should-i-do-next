@@ -468,7 +468,7 @@ export function PomodoroTimer({ subjects: propSubjects }) {
                   <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-500)', marginBottom: 8, letterSpacing: 0.4 }}>
                     O que cobriste? (clica para assinalar e agendar revisões)
                   </p>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 'min(40vh, 320px)', overflowY: 'auto', paddingRight: 4 }}>
                     {sTopics.map(topic => {
                       const conf = CONFIDENCE.find(c => c.id === topic.confidence) || CONFIDENCE[0]
                       return (

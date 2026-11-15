@@ -385,7 +385,7 @@ export default function StudyHours({ settings }) {
                 Fechar
               </button>
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 'min(40vh, 320px)', overflowY: 'auto', paddingRight: 4, marginBottom: 8 }}>
               {postSession.topics.map(topic => {
                 const conf = CONFIDENCE.find(c => c.id === topic.confidence) || CONFIDENCE[0]
                 return (
