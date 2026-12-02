@@ -3,6 +3,16 @@ import { Plus, Trash2, ArchiveRestore } from 'lucide-react'
 import { smartEmoji } from './CalendarEmoji'
 import GradesPanel from './GradesPanel'
 
+const AREA_MODULE_LABELS = { tasks: 'Tarefas', notes: 'Notas', topics: 'Tópicos', hours: 'Horas', deadlines: 'Prazos', grading: 'Avaliação' }
+const AREA_TYPES = {
+  study:       { label: 'Estudo',      emoji: '📚', modules: ['tasks', 'notes', 'topics', 'hours', 'deadlines', 'grading'] },
+  work:        { label: 'Trabalho',    emoji: '💼', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
+  internship:  { label: 'Estágio',     emoji: '🧪', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
+  application: { label: 'Candidatura', emoji: '📨', modules: ['tasks', 'notes', 'deadlines'] },
+  home:        { label: 'Casa',        emoji: '🏠', modules: ['tasks', 'notes'] },
+  content:     { label: 'Conteúdo',    emoji: '🎬', modules: ['tasks', 'notes', 'deadlines'] },
+  other:       { label: 'Outra',       emoji: '✨', modules: ['tasks', 'notes'] },
+}
 const COLORS = [
   { color: '#f9a8d4', textColor: '#9d174d' },
   { color: '#c4b5fd', textColor: '#5b21b6' },
@@ -43,7 +53,7 @@ export default function SettingsPage({ settings, setSettings }) {
   const [showSubjectForm, setShowSubjectForm] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [editingSubject, setEditingSubject]   = useState(null)
-  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
+  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
   const [archivedSemesters, setArchivedSemesters] = useState(() => {
     try { return JSON.parse(localStorage.getItem('archived-semesters') || '[]') } catch { return [] }
   })
@@ -70,8 +80,8 @@ export default function SettingsPage({ settings, setSettings }) {
     if (!newSubject.name.trim()) return
     const key = newSubject.name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') + '_' + Date.now()
     const methods = newSubject.methods.split('\n').map(m => m.trim()).filter(Boolean)
-    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods }])
-    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
+    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods, type: newSubject.type, typeLabel: (newSubject.typeLabel || '').trim() || AREA_TYPES[newSubject.type]?.label, modules: newSubject.modules }])
+    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
     setShowSubjectForm(false)
   }
 
@@ -443,6 +453,30 @@ export default function SettingsPage({ settings, setSettings }) {
             {showSubjectForm ? (
               <div style={{ background: 'var(--gray-50)', border: '1px dashed var(--gray-200)', borderRadius: 'var(--r)', padding: 16 }}>
                 <div style={{ marginBottom: 10 }}>
+                  <label style={labelStyle}>Tipo de área</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {Object.entries(AREA_TYPES).map(([k, t]) => (
+                      <button key={k} type="button" className={newSubject.type === k ? 'btn btn-primary' : 'btn btn-secondary'}
+                        onClick={() => setNewSubject(p => ({ ...p, type: k, typeLabel: t.label, emoji: t.emoji, modules: [...t.modules] }))}>
+                        {t.emoji} {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input type="text" style={{ ...inputStyle, marginTop: 8 }} placeholder="Nome do tipo (podes mudar)" value={newSubject.typeLabel} onChange={e => setNewSubject(p => ({ ...p, typeLabel: e.target.value }))} />
+                </div>
+                <div style={{ marginBottom: 10 }}>
+                  <label style={labelStyle}>Módulos</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                    {Object.entries(AREA_MODULE_LABELS).map(([m, l]) => (
+                      <label key={m} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--t-caption)', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={newSubject.modules.includes(m)}
+                          onChange={e => setNewSubject(p => ({ ...p, modules: e.target.checked ? [...p.modules, m] : p.modules.filter(x => x !== m) }))} />
+                        {l}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ marginBottom: 10 }}>
                   <label style={labelStyle}>Nome</label>
                   <input type="text" style={inputStyle} placeholder="Ex: Matemática, Python..." value={newSubject.name} onChange={e => setNewSubject(p => ({ ...p, name: e.target.value }))} autoFocus />
                 </div>
@@ -786,7 +820,7 @@ export default function SettingsPage({ settings, setSettings }) {
           })()}
           <div className="card">
             <div className="card-body">
-              <label style={labelStyle}>Chave API Groq (Weekly Review + Auto-agendamento com IA)</label>
+              <label style={labelStyle}>Chave API Groq (resumo do horário, planeamento de domingo e IA nos exames)</label>
               <input
                 type="password"
                 style={inputStyle}
@@ -795,7 +829,7 @@ export default function SettingsPage({ settings, setSettings }) {
                 onChange={e => saveApiKey(e.target.value)}
               />
               <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 6 }}>
-                Guardada localmente. Usada para reviews automáticas e auto-agendamento inteligente.
+                Guardada localmente. Usada pelas funções de IA: resumo do dia, planeamento de domingo e ajuda nos exames.
               </p>
             </div>
           </div>
