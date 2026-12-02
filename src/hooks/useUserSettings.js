@@ -47,6 +47,8 @@ function normalizeSettings(raw) {
     ...DEFAULT_SETTINGS.notifications,
     ...(raw?.notifications || {}),
   }
+  // Campos de email já removidos: nunca voltam, venham do disco ou da cloud
+  Object.keys(next).forEach(k => { if (/^smtp/i.test(k)) delete next[k] })
   return next
 }
 
