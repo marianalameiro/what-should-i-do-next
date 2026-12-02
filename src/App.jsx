@@ -673,31 +673,6 @@ export default function App() {
       notify(title, body)
     }
 
-    // ── Streak at risk (once at 21h if no study today and streak > 0) ────────
-    function checkStreakRisk(h, todayStr, { hours, streak }) {
-      if (h !== 21) return
-      const key = `streak-risk-${todayStr}`
-      if (localStorage.getItem(key)) return
-      localStorage.setItem(key, '1')
-      if (hours === 0 && streak > 0) {
-        notify(`🔥 Streak em risco!`, `Tens ${streak} dia${streak !== 1 ? 's' : ''} de streak. Estuda um pouco hoje para não perder!`)
-      }
-    }
-
-    // ── Weekly review reminder (Sunday 20h) ──────────────────────────────────
-    function checkWeeklyReview(h, todayStr) {
-      if (new Date().getDay() !== 0 || h !== 20) return
-      const key = `review-reminded-${todayStr}`
-      if (localStorage.getItem(key)) return
-      localStorage.setItem(key, '1')
-      try {
-        const reviews = readLSArray('weekly-reviews')
-        const thisMonday = new Date(); thisMonday.setHours(0,0,0,0); thisMonday.setDate(thisMonday.getDate() - thisMonday.getDay() + 1)
-        const doneThisWeek = reviews.some(r => r.generatedOn && new Date(r.generatedOn) >= thisMonday)
-        if (!doneThisWeek) notify('📓 Review semanal', 'Ainda não fizeste a review desta semana. Dedica 5 minutos antes de dormir!')
-      } catch {}
-    }
-
     // ── Exam notifications: countdown days + on the day itself ───────────────
     const EXAM_TYPES = ['Exame', 'Teste', 'Mini-teste']
     function checkExams(todayStr) {
@@ -852,8 +827,6 @@ export default function App() {
 
       const stats = getTodayStats()
       if (n.studyProgress)    checkStudyProgress(h, todayStr, stats)
-      if (n.streakRisk)       checkStreakRisk(h, todayStr, stats)
-      if (n.weeklyReview)     checkWeeklyReview(h, todayStr)
       if (n.longBreak)        checkLongBreak(todayStr)
       if (n.longBreak)        checkLongSession(todayStr)
       if (n.morningReminder)  checkMorningReminder(h, todayStr)
