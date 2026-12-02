@@ -1,5 +1,4 @@
 const { app, BrowserWindow, ipcMain, session, Tray, nativeImage, shell } = require('electron')
-const nodemailer = require('nodemailer')
 const path = require('path')
 const fs = require('fs')
 
@@ -315,21 +314,6 @@ app.whenReady().then(() => {
 
   ipcMain.handle('open-external', (event, url) => {
     shell.openExternal(url)
-  })
-
-  ipcMain.handle('send-email', async (event, { to, subject, body, smtpUser, smtpPass }) => {
-    const transporter = nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 587,
-      secure: false,
-      auth: { user: smtpUser, pass: smtpPass },
-    })
-    await transporter.sendMail({
-      from: smtpUser,
-      to,
-      subject,
-      text: body,
-    })
   })
 
   ipcMain.handle('clear-done-queue', () => {
