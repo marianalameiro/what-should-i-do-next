@@ -264,7 +264,7 @@ export default function SettingsPage({ settings, setSettings }) {
   const NOTIF_GROUPS = [
     { id: 'progress', label: 'Progresso diário',   desc: 'Horas estudadas ao longo do dia, meta atingida e sugestão de pausa longa', keys: ['studyProgress', 'dailyGoal', 'longBreak'] },
     { id: 'exams',    label: 'Exames e prazos',    desc: 'Aviso no dia de testes e exames marcados', keys: ['examDay'] },
-    { id: 'habits',   label: 'Hábitos e reviews',  desc: 'Streak em risco, cadeiras esquecidas e reviews semanais', keys: ['streakRisk', 'neglectedSubject', 'midWeekGoal', 'weeklyReview'] },
+    { id: 'habits',   label: 'Hábitos', desc: 'Cadeiras esquecidas e meta a meio da semana', keys: ['neglectedSubject', 'midWeekGoal'] },
     { id: 'morning',  label: 'Lembrete matinal',   desc: 'Mensagem ao acordar, com destaque para exames próximos', keys: ['morningReminder'] },
   ]
   const notifGroupValue = (keys) => keys.every(k => settings.notifications?.[k] !== false)
