@@ -365,64 +365,6 @@ async function callGroq(apiKey, system, user) {
   } finally { clearTimeout(timer) }
 }
 
-async function aiSchedule(dateStr, settings, household, apiKey) {
-  const wakeMin=toMins(settings?.wakeTime||'08:00'), sleepMin=toMins(settings?.sleepTime||'23:00')
-  const _n=new Date(); const todayStr=`${_n.getFullYear()}-${String(_n.getMonth()+1).padStart(2,'0')}-${String(_n.getDate()).padStart(2,'0')}`
-  const isToday=dateStr===todayStr
-  const nowMins=isToday?new Date().getHours()*60+new Date().getMinutes():0
-  const effectiveWakeMin=isToday?Math.max(wakeMin,nowMins):wakeMin
-  const dow=new Date(dateStr+'T12:00:00').getDay()
-  const classBlocks=getClassBlocks(dateStr,settings), gcal=getTimedGCal(dateStr,settings)
-  const allFixed=[...classBlocks,...gcal].sort((a,b)=>a.startMins-b.startMins)
-  const free=calcFreeSlots(allFixed, effectiveWakeMin, sleepMin)
-  const totalFree=free.reduce((s,sl)=>s+sl.end-sl.start,0)
-  const matOvr=loadMatrixOvr(),done=loadDone(dateStr),elsewhere=getScheduledElsewhere(dateStr),tasks=[]
-  const examPri=getExamPriority(dateStr,settings)
-  const promoteQ=(subjectKey,base)=>{const ep=examPri.get(subjectKey);if(!ep)return base;const ord=['Q1','Q2','Q3','Q4'];return ord.indexOf(ep)<ord.indexOf(base)?ep:base}
-  getTasksForDay(dow,settings).forEach(g=>{
-    const subj=settings?.subjects?.find(s=>s.key===g.subjectKey)
-    g.tasks.filter(t=>!done[t.id]&&!elsewhere.has(t.label)).forEach(task=>{
-      const q=promoteQ(g.subjectKey, matOvr[task.id]||autoClassify(task.id,task.label))
-      tasks.push({id:task.id,label:task.label,quadrant:q,subject:subj?.name||'',emoji:subj?.emoji||'📚',color:subj?.color||STYLES.study.color,bg:subj?.color?`${subj.color}1a`:STYLES.study.bg,border:subj?.color?`${subj.color}66`:STYLES.study.border})
-    })
-  })
-  loadExtra().filter(t=>{
-    if(done[t.id]||elsewhere.has(t.label)) return false
-    return isExtraVisibleOnDate(t, dateStr)
-  }).forEach(t=>{
-    const q=matOvr[t.id]||autoClassify(t.id,t.label)
-    tasks.push({id:t.id,label:t.label,quadrant:q,subject:'',emoji:t.emoji||(q==='Q1'?'🔴':q==='Q2'?'🟡':q==='Q3'?'🟠':'⚪'),color:'#71717a',bg:'#fafafa',border:'#d4d4d8'})
-  })
-  const houseDue=household.filter(h=>{
-    if(h.preferredDay!==undefined&&h.preferredDay!==dow)return false
-    if(!h.lastDone)return true
-    const ds=Math.round((new Date(dateStr+'T12:00:00')-new Date(h.lastDone+'T12:00:00'))/86400000)
-    const iv=h.frequency==='daily'?1:h.frequency==='weekly'?7:h.frequency==='biweekly'?14:30
-    return ds>=iv
-  })
-  const fixedDesc=allFixed.length?allFixed.map(b=>`${b.startTime}–${b.endTime}: ${b.title} (FIXO)`).join('\n'):'Nenhuma.'
-  const freeDesc=free.map(s=>`${toTime(s.start)}–${toTime(s.end)} (${s.end-s.start} min)`).join(', ')
-  const taskDesc=tasks.length?tasks.map(t=>`- [${t.quadrant}] "${t.label}"${t.subject?` (${t.subject})`:''}`).join('\n'):'Sem tarefas.'
-  const houseDesc=houseDue.length?houseDue.map(h=>`- "${h.name}" (${h.duration} min)`).join('\n'):'Nenhuma.'
-  const upcomingExams=loadExams().filter(e=>{const d=Math.round((new Date(e.date+'T12:00:00')-new Date(dateStr+'T12:00:00'))/86400000);return d>=0&&d<=7})
-  const examDesc=upcomingExams.length?upcomingExams.map(e=>{const d=Math.round((new Date(e.date+'T12:00:00')-new Date(dateStr+'T12:00:00'))/86400000);return`- ${e.type||'Teste'} de ${e.subject} daqui a ${d} dia${d!==1?'s':''} (${d<=3?'URGENTE':'Esta semana'})`}).join('\n'):'Nenhum.'
-  const examWarn=upcomingExams.length?`\n- PRIORIDADE: há testes próximos — agenda PRIMEIRO todas as tarefas relacionadas com essas cadeiras`:''
-  const sys=`És um assistente de agendamento estudantil. Crias horários realistas.\nRegras:\n- Pausa 10–15 min após 45–50 min contínuos\n- Manhã = alta energia → Q1/Q2\n- Tarde = média → Q2\n- Fim do dia = baixa → Q3/Q4\n- Duração realista por tipo de tarefa (ficha/exame=75min, resumo=60min, flashcards=50min, review=45min)\n- Nunca sobrepores blocos fixos\n- Deixa espaço livre${examWarn}\nResponde APENAS com JSON array, sem markdown.`
-  const msg=`Data: ${dateStr} (acordar ${toTime(wakeMin)}, dormir ${toTime(sleepMin)})\nLivre total: ${totalFree} min\n\nFixos:\n${fixedDesc}\n\nSlots livres:\n${freeDesc}\n\nTestes próximos:\n${examDesc}\n\nTarefas (ordenadas por prioridade):\n${taskDesc}\n\nDomésticas:\n${houseDesc}\n\nJSON: {"title":"...","emoji":"...","type":"study|break|manual|household","startTime":"HH:MM","endTime":"HH:MM","color":"#...","bg":"#...","border":"#..."}`
-  const raw=await callGroq(apiKey,sys,msg)
-  const m=raw.match(/\[[\s\S]*\]/)
-  if(!m) throw new Error('Resposta inválida da IA')
-  const parsed=JSON.parse(m[0])
-  const HH=/^\d{2}:\d{2}$/
-  return parsed.map((b,i)=>{
-    if(!b.startTime||!b.endTime||!HH.test(b.startTime)||!HH.test(b.endTime))return null
-    const sm=toMins(b.startTime),em=toMins(b.endTime)
-    if(isNaN(sm)||isNaN(em)||em<=sm)return null
-    const task=tasks.find(t=>t.label===b.title||b.title.includes(t.label.slice(0,15)))
-    return {id:`ai-${i}-${sm}`,type:b.type||'manual',startMins:sm,endMins:em,startTime:b.startTime,endTime:b.endTime,title:b.title,emoji:b.emoji||task?.emoji||'📚',color:b.color||task?.color||STYLES.study.color,bg:b.bg||task?.bg||STYLES.study.bg,border:b.border||task?.border||STYLES.study.border,locked:false}
-  }).filter(Boolean)
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // STYLES
 // ══════════════════════════════════════════════════════════════════════════════
@@ -936,32 +878,13 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
   }
 
   // Auto-schedule
-  const handleAutoSchedule = async(fillOnly=false)=>{
+  const handleAutoSchedule = (fillOnly=false)=>{
     setAiError(null)
-    const key=localStorage.getItem('groq-key')||''
-    // fillOnly: keeps existing user blocks, only fills empty slots
     const kept = fillOnly ? blocks : blocks.filter(b=>b.locked&&b.type!=='class')
-    if(key){
-      setAiLoading(true)
-      try{
-        const gen=await aiSchedule(dateStr,settings,household,key)
-        // In fillOnly mode, remove generated blocks that overlap existing ones
-        const existing = fillOnly ? blocks.filter(b=>b.startMins!=null) : []
-        const filtered = gen.filter(g=>!existing.some(e=>g.startMins<e.endMins&&g.endMins>e.startMins))
-        setBlocks([...kept,...filtered])
-      }catch(e){
-        setAiError('Erro IA: '+e.message)
-        const gen=autoScheduleDay(dateStr,settings,household,dailyTargets)
-        const existing = fillOnly ? blocks.filter(b=>b.startMins!=null) : []
-        const filtered = gen.filter(g=>!existing.some(e=>g.startMins<e.endMins&&g.endMins>e.startMins))
-        setBlocks([...kept,...filtered])
-      }finally{setAiLoading(false)}
-    }else{
-      const gen=autoScheduleDay(dateStr,settings,household,dailyTargets)
-      const existing = fillOnly ? blocks.filter(b=>b.startMins!=null) : []
-      const filtered = fillOnly ? gen.filter(g=>!existing.some(e=>g.startMins<e.endMins&&g.endMins>e.startMins)) : gen
-      setBlocks([...kept,...filtered])
-    }
+    const gen=autoScheduleDay(dateStr,settings,household,dailyTargets)
+    const existing = fillOnly ? blocks.filter(b=>b.startMins!=null) : []
+    const filtered = fillOnly ? gen.filter(g=>!existing.some(e=>g.startMins<e.endMins&&g.endMins>e.startMins)) : gen
+    setBlocks([...kept,...filtered])
   }
 
   // AI summary
@@ -1202,7 +1125,7 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
           <Btn onClick={()=>setShowHouseModal(true)} bg="#fffbeb" color="#d97706">🏠 Domésticas</Btn>
           <Btn onClick={()=>{setEditingBlock(null);setPrefilledTime(null);setShowBlockModal(true)}} bg="#f0fdf4" color="#16a34a"><Plus size={13}/> Bloco</Btn>
           <Btn onClick={()=>handleAutoSchedule(false)} disabled={aiLoading} solid color="#db2777" bg="#fdf2f7">
-            <Zap size={13}/> {aiLoading?'A pensar...':(localStorage.getItem('groq-key')?'Auto-agendar ✨':'Auto-agendar')}
+            <Zap size={13}/> Auto-agendar
           </Btn>
         </div>
       </div>

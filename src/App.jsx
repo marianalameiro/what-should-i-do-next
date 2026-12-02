@@ -388,9 +388,7 @@ function ShortcutsModal({ onClose }) {
 }
 
 const isElectron = typeof window !== "undefined" && window.electronAPI
-const isCapacitor = false;
 
-const MOBILE_NAV_LABELS = {};
 
 export default function App() {
   const [tab, setTab] = useState("dashboard")
@@ -429,11 +427,6 @@ export default function App() {
     if (isElectron && window.electronAPI?.onAuthCallback) {
       window.electronAPI.onAuthCallback((url) => {
         try { supabase.auth.exchangeCodeForSession(url) } catch (e) { console.error(e) }
-      })
-    }
-    if (false && window.Capacitor?.Plugins?.App) {
-      window.Capacitor.Plugins.App.addListener('appUrlOpen', ({ url }) => {
-        if (url) { try { supabase.auth.exchangeCodeForSession(url) } catch (e) { console.error(e) } }
       })
     }
   }, [])
