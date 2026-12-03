@@ -3,7 +3,8 @@ import ExamTopicsPlan from './ExamTopicsPlan'
 import { useState, useEffect } from "react"
 import { Plus, X, ChevronDown, ChevronUp, Trash2, GripVertical, Pencil } from "lucide-react"
 import { CalendarEmoji } from './CalendarEmoji'
-import { CONFIDENCE, EVENT_TYPES } from '../constants'
+import { CONFIDENCE } from '../constants'
+import { getEventTypeNames, getAssessmentTypeNames } from '../utils/deadlineTypes'
 import { daysUntil } from '../utils/dates'
 import { activeSubjects, withoutClosedSubjects } from '../utils/subjects'
 import { useToast, ToastContainer } from './Toast'
@@ -418,7 +419,7 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
               <div>
                 <label className="form-label">Tipo</label>
                 <select className="form-input" value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>
-                  {EVENT_TYPES.map(t => <option key={t}>{t}</option>)}
+                  {getEventTypeNames().map(t => <option key={t}>{t}</option>)}
                 </select>
               </div>
               <div>
@@ -522,7 +523,7 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
                     <div style={{ fontSize: "var(--t-caption)", color: "var(--gray-400)", fontWeight: 500 }}>
                       {exam.type} · {new Date(exam.date).toLocaleDateString("pt-PT", { day: "numeric", month: "long" })} · Mín: {exam.minGrade}/20{exam.desiredGrade != null ? ` · Desejada: ${exam.desiredGrade}/20` : ''}{exam.weight ? ` · ${exam.weight}% da nota` : ''}
                     </div>
-                    {studyH > 0 && ['Exame','Teste','Mini-teste'].includes(exam.type) && <div style={{ fontSize: "var(--t-caption)", color: "var(--gray-400)", marginTop: 2 }}>⏱️ {studyH}h de estudo registadas nesta cadeira</div>}
+                    {studyH > 0 && getAssessmentTypeNames().includes(exam.type) && <div style={{ fontSize: "var(--t-caption)", color: "var(--gray-400)", marginTop: 2 }}>⏱️ {studyH}h de estudo registadas nesta cadeira</div>}
                     {exam.notes && <div style={{ fontSize: "var(--t-caption)", color: "var(--gray-500)", marginTop: 3 }}>{exam.notes}</div>}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>

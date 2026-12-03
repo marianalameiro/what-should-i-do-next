@@ -1,3 +1,4 @@
+import { getAssessmentTypeNames } from '../utils/deadlineTypes'
 import { useState, useEffect, useMemo } from 'react'
 import { Clock, ChevronRight, Target, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
 import { getTasksForDay } from '../data/schedule'
@@ -99,7 +100,7 @@ function greetingText() {
   return 'Boa noite'
 }
 
-const EXAM_TYPES = ['Exame', 'Teste', 'Mini-teste']
+const EXAM_TYPES = { includes: t => getAssessmentTypeNames().includes(t) }
 
 function scoreSubject(s, sessions, exams, weeklyGoal) {
   const hrs  = hoursForSubjectThisWeek(sessions, s.key)
