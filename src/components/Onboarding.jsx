@@ -159,7 +159,7 @@ export default function Onboarding({ onComplete }) {
           {/* ── STEP 0: Eu ── */}
           {step === 0 && (
             <div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--gray-900)', marginBottom: 4 }}>Bem-vinda! 👋</h2>
+              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--gray-900)', marginBottom: 4 }}>Olá! 👋</h2>
               <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)', marginBottom: 24 }}>Dados reais primeiro — isto leva menos de 2 minutos.</p>
 
               <div style={{ marginBottom: 16 }}>

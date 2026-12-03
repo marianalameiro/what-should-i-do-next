@@ -58,7 +58,7 @@ function rankTasks(todayGroups, extra, done, matrix, subjects) {
 }
 
 const MOODS = [
-  { emoji: '😴', label: 'Cansada' },
+  { emoji: '😴', label: 'Cansaço' },
   { emoji: '😐', label: 'Normal' },
   { emoji: '😊', label: 'Bem' },
   { emoji: '🔥', label: 'Flow' },
