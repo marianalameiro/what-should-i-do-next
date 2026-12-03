@@ -514,7 +514,7 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
                   </div>
                   <span className={`status-pill status-${s.status}`} style={{ marginRight: 8 }}>
                     {trackIcon(s.status)}
-                    {s.status === 'red' ? 'Atrasada' : s.status === 'amber' ? 'Atenção' : 'OK'}
+                    {s.status === 'red' ? 'Em atraso' : s.status === 'amber' ? 'Atenção' : 'OK'}
                   </span>
                   {editTarget === s.key ? (
                     <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

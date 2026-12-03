@@ -73,7 +73,7 @@ export default function BestHours() {
                     <span style={{ ...sub, minWidth: 96, textAlign: 'right' }}>{fmt(w.avg)} · {w.n} sess.</span>
                   </div>
                 ))}
-                <p style={sub}>Humor de 1 (cansada) a 4 (flow), pela hora a que começaste.</p>
+                <p style={sub}>Humor de 1 (cansaço) a 4 (flow), pela hora a que começaste.</p>
               </div>
             )}
           </>
