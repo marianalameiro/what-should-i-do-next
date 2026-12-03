@@ -1,3 +1,4 @@
+import { getAssessmentTypeNames } from './deadlineTypes'
 import { getMondayOfWeek, daysUntil } from './dates'
 
 /**
@@ -46,7 +47,7 @@ export function suggestNextSession({ subjects, sessions, exams, weeklyTargets, m
     const deficit = Math.max(0, expectedNow - weekHrs)
 
     // ── Nearest exam for this subject (presentations excluded) ────────────
-    const EXAM_TYPES = ['Exame', 'Teste', 'Mini-teste']
+    const EXAM_TYPES = { includes: t => getAssessmentTypeNames().includes(t) }
     const nextExam = exams
       .filter(e => e.date && EXAM_TYPES.includes(e.type) && daysUntil(e.date) > 0 &&
         (e.subject?.toLowerCase() === s.name?.toLowerCase() || e.subject === s.key))

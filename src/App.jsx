@@ -1,3 +1,4 @@
+import { getAssessmentTypeNames } from './utils/deadlineTypes'
 import TopicsCovered, { loadTopics } from './components/TopicsCovered'
 import MoodPicker from './components/MoodPicker'
 import { useState, useEffect, useRef, Component, lazy, Suspense } from "react"
@@ -667,7 +668,7 @@ export default function App() {
     }
 
     // ── Exam notifications: countdown days + on the day itself ───────────────
-    const EXAM_TYPES = ['Exame', 'Teste', 'Mini-teste']
+    const EXAM_TYPES = { includes: t => getAssessmentTypeNames().includes(t) }
     function checkExams(todayStr) {
       const key = `exam-notified-${todayStr}`
       if (localStorage.getItem(key)) return

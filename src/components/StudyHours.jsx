@@ -181,7 +181,7 @@ function statusLabel(done, target) {
   const pct = done / target * 100
   if (pct >= 80) return 'No bom caminho'
   if (pct >= 50) return 'Atencao'
-  return 'Atrasada'
+  return 'Em atraso'
 }
 
 function statusIcon(done, target) {
