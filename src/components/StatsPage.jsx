@@ -162,7 +162,7 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       const mH = {}, mC = {}
       moodSessions.forEach(s => { mH[s.mood] = (mH[s.mood]||0) + s.hours; mC[s.mood] = (mC[s.mood]||0) + 1 })
       const best = Object.entries(mH).map(([m, h]) => ({ mood: m, avg: h / mC[m] })).sort((a,b) => b.avg - a.avg)[0]
-      const MOOD_NAMES = { '😴': 'Cansada', '😐': 'Normal', '😊': 'Bem', '🔥': 'Flow' }
+      const MOOD_NAMES = { '😴': 'Cansaço', '😐': 'Normal', '😊': 'Bem', '🔥': 'Flow' }
       insights.push({
         emoji: best.mood,
         title: `Estudas mais com humor "${MOOD_NAMES[best.mood] || best.mood}"`,
@@ -590,7 +590,7 @@ export default function StatsPage({ settings, onOpenCadeira }) {
 
       {/* Mood breakdown + correlation */}
       {(() => {
-        const MOOD_LABELS = { '😴': 'Cansada', '😐': 'Normal', '😊': 'Bem', '🔥': 'Flow', '': 'Sem humor' }
+        const MOOD_LABELS = { '😴': 'Cansaço', '😐': 'Normal', '😊': 'Bem', '🔥': 'Flow', '': 'Sem humor' }
         const MOOD_COLORS = { '😴': '#94a3b8', '😐': '#f59e0b', '😊': '#34d399', '🔥': '#f97316', '': '#cbd5e1' }
         const moodSessions = activeSessions.filter(s => s.mood)
         const noMoodSessions = activeSessions.filter(s => !s.mood)

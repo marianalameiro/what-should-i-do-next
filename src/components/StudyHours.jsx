@@ -162,7 +162,7 @@ function getStudySuggestions(subject, deficit, daysLeftInWeek, sessions) {
   } else if (deficit > 1) {
     suggestions.push({ emoji: '💡', text: `Sessão de exercícios práticos > reler apontamentos — praticares ativamente recupera mais em menos tempo do que reler passivamente` })
   } else {
-    suggestions.push({ emoji: '💡', text: `Com menos de 1h em falta, uma revisão activa de 45min (testa-te a ti própria em vez de releres) é suficiente` })
+    suggestions.push({ emoji: '💡', text: `Com menos de 1h em falta, uma revisão activa de 45min (testa-te em vez de releres) é suficiente` })
   }
 
   return suggestions

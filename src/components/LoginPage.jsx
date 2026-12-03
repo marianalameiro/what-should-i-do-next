@@ -89,7 +89,7 @@ export default function LoginPage({ onLogin, onSkip }) {
             what should I do next?
           </h1>
           <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)', fontWeight: 500 }}>
-            {mode === 'login' ? 'Bem-vinda de volta 👋' : 'Cria a tua conta'}
+            {mode === 'login' ? 'Olá de novo 👋' : 'Cria a tua conta'}
           </p>
         </div>
 
