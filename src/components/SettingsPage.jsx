@@ -3,6 +3,16 @@ import { Plus, Trash2, ArchiveRestore } from 'lucide-react'
 import { smartEmoji } from './CalendarEmoji'
 import GradesPanel from './GradesPanel'
 
+const AREA_MODULE_LABELS = { tasks: 'Tarefas', notes: 'Notas', topics: 'Tópicos', hours: 'Horas', deadlines: 'Prazos', grading: 'Avaliação' }
+const AREA_TYPES = {
+  study:       { label: 'Estudo',      emoji: '📚', modules: ['tasks', 'notes', 'topics', 'hours', 'deadlines', 'grading'] },
+  work:        { label: 'Trabalho',    emoji: '💼', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
+  internship:  { label: 'Estágio',     emoji: '🧪', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
+  application: { label: 'Candidatura', emoji: '📨', modules: ['tasks', 'notes', 'deadlines'] },
+  home:        { label: 'Casa',        emoji: '🏠', modules: ['tasks', 'notes'] },
+  content:     { label: 'Conteúdo',    emoji: '🎬', modules: ['tasks', 'notes', 'deadlines'] },
+  other:       { label: 'Outra',       emoji: '✨', modules: ['tasks', 'notes'] },
+}
 const COLORS = [
   { color: '#f9a8d4', textColor: '#9d174d' },
   { color: '#c4b5fd', textColor: '#5b21b6' },
@@ -33,7 +43,7 @@ function applyAccent(h, s, l) {
 }
 const SECTIONS = [
   { id: 'perfil',       label: 'Perfil',        emoji: '👤' },
-  { id: 'cadeiras',     label: 'Cadeiras',      emoji: '📚' },
+  { id: 'cadeiras',     label: 'Áreas',         emoji: '📚' },
   { id: 'notas',        label: 'Notas',         emoji: '📊' },
   { id: 'preferencias', label: 'Preferências',  emoji: '✨' },
 ]
@@ -41,9 +51,10 @@ const SECTIONS = [
 export default function SettingsPage({ settings, setSettings }) {
   const [section, setSection]         = useState('perfil')
   const [showSubjectForm, setShowSubjectForm] = useState(false)
+  const [areaMode, setAreaMode] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [editingSubject, setEditingSubject]   = useState(null)
-  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
+  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
   const [archivedSemesters, setArchivedSemesters] = useState(() => {
     try { return JSON.parse(localStorage.getItem('archived-semesters') || '[]') } catch { return [] }
   })
@@ -70,8 +81,8 @@ export default function SettingsPage({ settings, setSettings }) {
     if (!newSubject.name.trim()) return
     const key = newSubject.name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') + '_' + Date.now()
     const methods = newSubject.methods.split('\n').map(m => m.trim()).filter(Boolean)
-    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods }])
-    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
+    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods, type: newSubject.type, typeLabel: (newSubject.typeLabel || '').trim() || AREA_TYPES[newSubject.type]?.label, modules: newSubject.modules }])
+    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
     setShowSubjectForm(false)
   }
 
@@ -322,7 +333,9 @@ export default function SettingsPage({ settings, setSettings }) {
           {/* Subject list */}
           <div>
             <p style={subHeadStyle}>CADEIRAS</p>
-            {settings.subjects.map((s, idx) => (
+            {(() => {
+  const isStudy = x => !x.type || x.type === 'study'
+  const rows = show => settings.subjects.map((s, idx) => isStudy(s) === show && (
               <div key={s.key} style={{ background: s.closed ? 'var(--gray-50)' : 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', marginBottom: 10, overflow: 'hidden', opacity: s.closed ? 0.75 : 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderLeft: `4px solid ${s.closed ? 'var(--gray-200)' : s.color}` }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -333,6 +346,9 @@ export default function SettingsPage({ settings, setSettings }) {
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <p style={{ fontWeight: 700, fontSize: 'var(--t-body)', color: s.closed ? 'var(--gray-400)' : s.textColor, margin: 0 }}>{s.name}</p>
+                      {s.type && s.type !== 'study' && (
+                        <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, padding: '1px 8px', borderRadius: 99, background: s.color, color: s.textColor }}>{s.typeLabel || s.type}</span>
+                      )}
                       {s.closed && (
                         <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, padding: '1px 7px', borderRadius: 99, background: 'var(--gray-200)', color: 'var(--gray-500)' }}>
                           fechada
@@ -438,13 +454,47 @@ export default function SettingsPage({ settings, setSettings }) {
                   </div>
                 )}
               </div>
-            ))}
+            ))
+  return (
+    <>
+      {rows(true)}
+      <p style={{ ...subHeadStyle, marginTop: 24 }}>OUTRAS ÁREAS</p>
+      {!settings.subjects.some(x => !isStudy(x)) && <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '0 0 10px' }}>Trabalho, estágio, casa, candidaturas…</p>}
+      {rows(false)}
+    </>
+  )
+})()}
 
             {showSubjectForm ? (
               <div style={{ background: 'var(--gray-50)', border: '1px dashed var(--gray-200)', borderRadius: 'var(--r)', padding: 16 }}>
+                <div style={{ marginBottom: 10, display: areaMode ? 'block' : 'none' }}>
+                  <label style={labelStyle}>Tipo de área</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {Object.entries(AREA_TYPES).filter(([k]) => k !== 'study').map(([k, t]) => (
+                      <button key={k} type="button" className={newSubject.type === k ? 'btn btn-primary' : 'btn btn-secondary'}
+                        onClick={() => setNewSubject(p => ({ ...p, type: k, typeLabel: t.label, emoji: t.emoji, modules: [...t.modules] }))}>
+                        {t.emoji} {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <details style={{ marginBottom: 10, display: areaMode ? 'block' : 'none' }}>
+                  <summary style={{ ...labelStyle, cursor: 'pointer' }}>Personalizar</summary>
+                  <input type="text" style={{ ...inputStyle, margin: '8px 0' }} placeholder="Nome do tipo (podes mudar)" value={newSubject.typeLabel} onChange={e => setNewSubject(p => ({ ...p, typeLabel: e.target.value }))} />
+                  <label style={labelStyle}>Módulos</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                    {Object.entries(AREA_MODULE_LABELS).map(([m, l]) => (
+                      <label key={m} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--t-caption)', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={newSubject.modules.includes(m)}
+                          onChange={e => setNewSubject(p => ({ ...p, modules: e.target.checked ? [...p.modules, m] : p.modules.filter(x => x !== m) }))} />
+                        {l}
+                      </label>
+                    ))}
+                  </div>
+                </details>
                 <div style={{ marginBottom: 10 }}>
                   <label style={labelStyle}>Nome</label>
-                  <input type="text" style={inputStyle} placeholder="Ex: Matemática, Python..." value={newSubject.name} onChange={e => setNewSubject(p => ({ ...p, name: e.target.value }))} autoFocus />
+                  <input type="text" style={inputStyle} placeholder={areaMode ? 'Ex: Estágio, Casa, YouTube...' : 'Ex: Matemática, Python...'} value={newSubject.name} onChange={e => setNewSubject(p => ({ ...p, name: e.target.value }))} autoFocus />
                 </div>
                 <div style={{ marginBottom: 10 }}>
                   <label style={labelStyle}>Emoji</label>
@@ -462,19 +512,28 @@ export default function SettingsPage({ settings, setSettings }) {
                     ))}
                   </div>
                 </div>
+                {newSubject.type === 'study' && (
                 <div style={{ marginBottom: 12 }}>
                   <label style={labelStyle}>Métodos de estudo (um por linha)</label>
                   <textarea rows={3} style={{ ...inputStyle, resize: 'vertical' }} placeholder={'Ex:\nLer o capítulo\nFazer resumo'} value={newSubject.methods} onChange={e => setNewSubject(p => ({ ...p, methods: e.target.value }))} />
                 </div>
+                )}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button className="btn btn-primary" onClick={addSubject}><Plus size={13} /> Adicionar</button>
                   <button className="btn btn-ghost" onClick={() => setShowSubjectForm(false)}>Cancelar</button>
                 </div>
               </div>
             ) : (
-              <button className="btn btn-secondary" onClick={() => setShowSubjectForm(true)} style={{ width: '100%', justifyContent: 'center' }}>
-                <Plus size={14} /> Adicionar cadeira
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-secondary" style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() => { setAreaMode(false); setNewSubject(p => ({ ...p, type: 'study', typeLabel: AREA_TYPES.study.label, emoji: AREA_TYPES.study.emoji, modules: [...AREA_TYPES.study.modules] })); setShowSubjectForm(true) }}>
+                  <Plus size={14} /> Adicionar cadeira
+                </button>
+                <button className="btn btn-secondary" style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() => { setAreaMode(true); setNewSubject(p => ({ ...p, type: 'work', typeLabel: AREA_TYPES.work.label, emoji: AREA_TYPES.work.emoji, modules: [...AREA_TYPES.work.modules] })); setShowSubjectForm(true) }}>
+                  <Plus size={14} /> Adicionar área
+                </button>
+              </div>
             )}
           </div>
 
@@ -786,7 +845,7 @@ export default function SettingsPage({ settings, setSettings }) {
           })()}
           <div className="card">
             <div className="card-body">
-              <label style={labelStyle}>Chave API Groq (Weekly Review + Auto-agendamento com IA)</label>
+              <label style={labelStyle}>Chave API Groq (resumo do horário, planeamento de domingo e IA nos exames)</label>
               <input
                 type="password"
                 style={inputStyle}
@@ -795,7 +854,7 @@ export default function SettingsPage({ settings, setSettings }) {
                 onChange={e => saveApiKey(e.target.value)}
               />
               <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 6 }}>
-                Guardada localmente. Usada para reviews automáticas e auto-agendamento inteligente.
+                Guardada localmente. Usada pelas funções de IA: resumo do dia, planeamento de domingo e ajuda nos exames.
               </p>
             </div>
           </div>

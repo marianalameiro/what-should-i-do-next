@@ -16,8 +16,6 @@ const DEFAULT_SETTINGS = {
   classTimes: [],
   notifications: {
     studyProgress: true,
-    streakRisk: true,
-    weeklyReview: true,
     longBreak: true,
     examDay: true,
   },
@@ -30,10 +28,14 @@ const isElectron = typeof window !== 'undefined' && window.electronAPI
 function lsGet() { try { return JSON.parse(localStorage.getItem(LS_KEY)) } catch { return null } }
 function lsSet(v) { localStorage.setItem(LS_KEY, JSON.stringify(v)) }
 
+// Áreas: cada cadeira é uma área com tipo e módulos. Só se acrescentam campos.
+export const AREA_MODULES = ['tasks', 'notes', 'topics', 'hours', 'deadlines', 'grading']
+
 function normalizeSettings(raw) {
   const next = { ...DEFAULT_SETTINGS, ...(raw || {}) }
   next.subjects = Array.isArray(raw?.subjects) ? raw.subjects : DEFAULT_SETTINGS.subjects
   next.classTimes = Array.isArray(raw?.classTimes) ? raw.classTimes : DEFAULT_SETTINGS.classTimes
+  next.subjects = next.subjects.map(sub => ({ type: 'study', modules: [...AREA_MODULES], ...sub }))
   next.schedule = {
     0: Array.isArray(raw?.schedule?.[0]) ? raw.schedule[0] : [],
     1: Array.isArray(raw?.schedule?.[1]) ? raw.schedule[1] : [],

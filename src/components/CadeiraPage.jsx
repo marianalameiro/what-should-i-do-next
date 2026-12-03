@@ -41,6 +41,7 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
     .sort((a, b) => new Date(a.date) - new Date(b.date))
   const topics        = load('topics', {})
   const subjectTopics = topics[subjectKey] || topics[subject.name] || []
+  const hasModule = m => !Array.isArray(subject?.modules) || subject.modules.includes(m)
   const allDiary      = load('diary-entries', [])
   const diaryEntries  = allDiary.filter(e => e.subject === subjectKey).sort((a, b) => b.id - a.id)
   const targets       = load('subject-targets', {})
@@ -203,7 +204,7 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
         <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500, marginTop: 5 }}>
           {pct}% da meta semestral · {targetH}h total
         </p>
-        {subjectTopics.length > 0 && (() => {
+        {hasModule('topics') && subjectTopics.length > 0 && (() => {
           const seen = subjectTopics.filter(t => ['good', 'great'].includes(t.confidence)).length
           const tp = Math.round(seen / subjectTopics.length * 100)
           return (
@@ -219,13 +220,13 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
         })()}
       </div>
 
-      <ErrorNotebook subjectKey={subjectKey} />
+      {hasModule('topics') && <ErrorNotebook subjectKey={subjectKey} />}
 
       {/* ── Exams ── */}
-      {subjectExams.length > 0 && (
+      {hasModule('deadlines') && subjectExams.length > 0 && (
         <div style={{ marginBottom: 24 }}>
           <h2 style={{ fontSize: 'var(--t-body)', fontWeight: 800, color: 'var(--gray-700)', marginBottom: 10, letterSpacing: -0.2 }}>
-            🎯 Exames
+            {subject?.type && subject.type !== 'study' ? '🎯 Prazos' : '🎯 Exames'}
           </h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {upcomingExams.map(exam => {

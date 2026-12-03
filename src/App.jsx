@@ -1288,7 +1288,7 @@ export default function App() {
             onClick={() => setTab(t.id)}
           >
             <span className="mobile-nav-emoji">{typeof t.emoji === 'string' ? t.emoji : <CalendarEmoji />}</span>
-            <span className="mobile-nav-label">{TABS.find(t => t.id === t.id)?.label || t.id || t.label}</span>
+            <span className="mobile-nav-label">{TABS.find(x => x.id === t.id)?.label || t.label || t.id}</span>
           </button>
         ))}
       </nav>
