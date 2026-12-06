@@ -186,15 +186,17 @@ export default function SettingsPage({ settings, setSettings }) {
       'weekly-reviews', 'subject-targets', 'user-settings',
       'calendar-events', 'extra-tasks', 'eisenhower-overrides',
       'energy-levels', 'gcal-config', 'gcal-events', 'groq-key', 'topics', 'topic-reviews','quiz-log', 'error-notebook', 'boards',
+      'exam-schedule', 'household-tasks', 'weekly-targets', 'show-matrix', 'quick-links', 'schedule-blocks',
+      'daily-study-targets', 'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters',
     ]
     const data = {}
     staticKeys.forEach(k => {
       const raw = localStorage.getItem(k)
-      if (raw !== null) data[k] = k === 'groq-key' ? raw : JSON.parse(raw)
+      if (raw !== null) { if (k === 'groq-key') data[k] = raw; else { try { data[k] = JSON.parse(raw) } catch { data[k] = raw } } }
     })
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
-      if (k.startsWith('tasks-')) {
+      if ((k.startsWith('tasks-') || k.startsWith('schedule-blocks-') || k.startsWith('schedule-done-') || k.startsWith('schedule-snoozed-'))) {
         try { data[k] = JSON.parse(localStorage.getItem(k)) } catch {}
       }
     }
@@ -240,6 +242,7 @@ export default function SettingsPage({ settings, setSettings }) {
           'subject-targets','eisenhower-overrides','energy-levels','show-matrix',
           'groq-key','user-settings','calendar-events','gcal-events',
           'quick-links','schedule-blocks','daily-study-targets','topic-reviews','quiz-log', 'error-notebook', 'boards',
+          'weekly-targets','subject-ects','old-grades','weekly-plans','archived-semesters',
         ])
         Object.entries(data).forEach(([key, value]) => {
           const allowed = ALLOWED_KEYS.has(key)
