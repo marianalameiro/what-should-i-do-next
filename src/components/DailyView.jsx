@@ -680,7 +680,7 @@ export default function DailyView() {
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
             <h1 style={{ marginBottom: 0 }}>{DAY_FULL[selectedDate.getDay()]}</h1>
             <span style={{ fontSize: '15px', color: 'var(--gray-400)', fontWeight: 600 }}>
-              {selectedDate.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })}{isToday ? ' 🌸' : ''}
+              {selectedDate.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })}
             </span>
           </div>
           <p className="subtitle" style={{ fontSize: '14px', marginTop: 6 }}>
