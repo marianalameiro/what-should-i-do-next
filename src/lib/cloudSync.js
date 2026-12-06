@@ -15,7 +15,7 @@ const STATIC_KEYS = [
   'diary-entries', 'weekly-reviews', 'projects-v2', 'household-tasks', 'subject-targets',
   'weekly-targets', 'eisenhower-overrides', 'energy-levels', 'show-matrix',
   'calendar-events', 'gcal-events', 'quick-links', 'schedule-blocks', 'daily-study-targets',
-  'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters',
+  'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters', 'boards',
 ]
 const DYNAMIC_PREFIXES = ['tasks-', 'schedule-blocks-', 'schedule-done-', 'schedule-snoozed-']
 const isSyncedKey = (k) => typeof k === 'string' && (STATIC_KEYS.includes(k) || DYNAMIC_PREFIXES.some(p => k.startsWith(p)))
