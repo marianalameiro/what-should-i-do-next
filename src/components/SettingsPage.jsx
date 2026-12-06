@@ -1,3 +1,4 @@
+import DeadlineTypesEditor from './DeadlineTypesEditor'
 import { useState } from 'react'
 import { Plus, Trash2, ArchiveRestore } from 'lucide-react'
 import { smartEmoji } from './CalendarEmoji'
@@ -654,6 +655,8 @@ export default function SettingsPage({ settings, setSettings }) {
       {/* ── PREFERÊNCIAS ── */}
       {section === 'preferencias' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+
+          <DeadlineTypesEditor settings={settings} update={update} inputStyle={inputStyle} subHeadStyle={subHeadStyle} />
 
           {/* Appearance */}
           <div>

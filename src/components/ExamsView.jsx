@@ -113,7 +113,7 @@ export default function ExamsView({ settings }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const emptyForm = { subject: firstSubjectName, type: "Exame", date: "", minGrade: 10, desiredGrade: "", weight: "", notes: "" }
+  const emptyForm = { subject: firstSubjectName, type: getEventTypeNames()[0] || "Exame", date: "", minGrade: 10, desiredGrade: "", weight: "", notes: "" }
 
   function openEditForm(exam) {
     setForm({ subject: exam.subject, type: exam.type, date: exam.date, minGrade: exam.minGrade, desiredGrade: exam.desiredGrade ?? "", weight: exam.weight ?? "", notes: exam.notes || "" })
@@ -409,7 +409,7 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
           <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
-                <label className="form-label">Disciplina</label>
+                <label className="form-label">Área</label>
                 <select className="form-input" value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })}>
                   {(subjects.some(s => s.name === form.subject) ? subjects.map(s => s.name) : [form.subject, ...subjects.map(s => s.name)])
                     .filter(Boolean)
@@ -426,15 +426,15 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
                 <label className="form-label">Data</label>
                 <input className="form-input" type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
               </div>
-              <div>
+              <div style={{ display: getAssessmentTypeNames().includes(form.type) ? undefined : "none" }}>
                 <label className="form-label">Nota mínima</label>
                 <input className="form-input" type="number" min={0} max={20} value={form.minGrade} onChange={e => setForm({ ...form, minGrade: Number(e.target.value) })} />
               </div>
-              <div>
+              <div style={{ display: getAssessmentTypeNames().includes(form.type) ? undefined : "none" }}>
                 <label className="form-label">Nota desejada</label>
                 <input className="form-input" type="number" min={0} max={20} placeholder="ex: 16" value={form.desiredGrade} onChange={e => setForm({ ...form, desiredGrade: e.target.value })} />
               </div>
-              <div>
+              <div style={{ display: getAssessmentTypeNames().includes(form.type) ? undefined : "none" }}>
                 <label className="form-label">Peso na nota final (%)</label>
                 <input className="form-input" type="number" min={0} max={100} placeholder="ex: 40" value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} />
               </div>
