@@ -670,29 +670,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       </div>
 
-      {/* Personal records */}
-      {records && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🏆 Recordes pessoais</span></div>
-          <div className="card-body">
-            <div className="dashboard-grid-3" style={{ margin: 0 }}>
-              {[
-                { label: 'Melhor sessão',   value: `${records.bestSession}h`, sub: 'numa única sessão' },
-                { label: 'Melhor dia',      value: `${records.bestDay}h`,     sub: 'num único dia' },
-                { label: 'Melhor semana',   value: `${records.bestWeek}h`,    sub: 'numa única semana' },
-                { label: 'Maior streak',    value: `${records.maxStreak}d`,   sub: `streak atual: ${streak}d${streak === records.maxStreak && records.maxStreak > 0 ? ' 🎉' : ''}` },
-              ].map(r => (
-                <div key={r.label} className="stat-card" style={{ textAlign: 'center' }}>
-                  <div className="stat-label">{r.label}</div>
-                  <div className="stat-value" style={{ fontSize: '1.6rem' }}>{r.value}</div>
-                  <div className="stat-sub">{r.sub}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Goal projection — per subject */}
       {goalProjection && (
         <div className="card" style={{ marginBottom: 20 }}>
