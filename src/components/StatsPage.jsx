@@ -460,26 +460,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       </div>
 
-      {/* Pattern insights */}
-      {patterns.length > 0 && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header">
-            <span className="card-title">🔍 Padrões detetados</span>
-          </div>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {patterns.map((p, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 12px', background: p.bg, borderRadius: 'var(--r)', border: `1px solid ${p.color}22` }}>
-                <span style={{ fontSize: '1.3rem', flexShrink: 0, lineHeight: 1.2 }}>{p.emoji}</span>
-                <div>
-                  <p style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: p.color, margin: 0, marginBottom: 2 }}>{p.title}</p>
-                  <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', margin: 0 }}>{p.sub}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Weekly chart */}
       <WeeklyQuizStats />
 
