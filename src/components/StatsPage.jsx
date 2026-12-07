@@ -3,7 +3,6 @@ import { WeeklyQuizStats } from './QuizViews'
 import { useState, useMemo } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { getMondayOfWeek } from '../utils/dates'
-import { computeAchievements } from '../utils/achievements'
 import { computeWeeklyStreak, loadWeeklyTarget } from '../utils/streak'
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts'
 
@@ -460,26 +459,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       </div>
 
-      {/* Pattern insights */}
-      {patterns.length > 0 && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header">
-            <span className="card-title">🔍 Padrões detetados</span>
-          </div>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {patterns.map((p, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 12px', background: p.bg, borderRadius: 'var(--r)', border: `1px solid ${p.color}22` }}>
-                <span style={{ fontSize: '1.3rem', flexShrink: 0, lineHeight: 1.2 }}>{p.emoji}</span>
-                <div>
-                  <p style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: p.color, margin: 0, marginBottom: 2 }}>{p.title}</p>
-                  <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', margin: 0 }}>{p.sub}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Weekly chart */}
       <WeeklyQuizStats />
 
@@ -690,29 +669,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       </div>
 
-      {/* Personal records */}
-      {records && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🏆 Recordes pessoais</span></div>
-          <div className="card-body">
-            <div className="dashboard-grid-3" style={{ margin: 0 }}>
-              {[
-                { label: 'Melhor sessão',   value: `${records.bestSession}h`, sub: 'numa única sessão' },
-                { label: 'Melhor dia',      value: `${records.bestDay}h`,     sub: 'num único dia' },
-                { label: 'Melhor semana',   value: `${records.bestWeek}h`,    sub: 'numa única semana' },
-                { label: 'Maior streak',    value: `${records.maxStreak}d`,   sub: `streak atual: ${streak}d${streak === records.maxStreak && records.maxStreak > 0 ? ' 🎉' : ''}` },
-              ].map(r => (
-                <div key={r.label} className="stat-card" style={{ textAlign: 'center' }}>
-                  <div className="stat-label">{r.label}</div>
-                  <div className="stat-value" style={{ fontSize: '1.6rem' }}>{r.value}</div>
-                  <div className="stat-sub">{r.sub}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Goal projection — per subject */}
       {goalProjection && (
         <div className="card" style={{ marginBottom: 20 }}>
@@ -777,49 +733,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: '#f97316', display: 'inline-block' }} /> Abaixo da meta</span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--rose-300)', display: 'inline-block' }} /> Semana atual</span>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Radar chart */}
-      {radarData && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🕸️ Equilíbrio entre cadeiras</span></div>
-          <div className="card-body">
-            <ResponsiveContainer width="100%" height={260}>
-              <RadarChart data={radarData}>
-                <PolarGrid stroke="var(--gray-200)" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: 'var(--gray-600)', fontWeight: 600 }} />
-                <Radar name="% da meta" dataKey="val" stroke="var(--rose-400)" fill="var(--rose-400)" fillOpacity={0.25} />
-                <Tooltip formatter={(v) => [`${v}%`, '% da meta esperada']} contentStyle={{ fontSize: 'var(--t-caption)', borderRadius: 'var(--r)', border: '1px solid var(--gray-200)' }} />
-              </RadarChart>
-            </ResponsiveContainer>
-            <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', textAlign: 'center', marginTop: 4 }}>
-              100% = no ritmo certo para atingir a meta · acima de 100% = adiantada · abaixo = em atraso
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Intraday timeline */}
-      {intradayData && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🕐 Quando costumas estudar</span></div>
-          <div className="card-body">
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 70 }}>
-              {intradayData.map((slot, i) => {
-                const max = Math.max(...intradayData.map(x => x.hours), 0.1)
-                return (
-                  <div key={i} title={`${i}h: ${slot.hours.toFixed(1)}h de estudo`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                    <div style={{ width: '100%', borderRadius: 2, height: Math.max(2, (slot.hours / max) * 55), background: slot.hours > 0 ? 'var(--rose-300)' : 'var(--gray-100)' }} />
-                    {i % 4 === 0 && <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>{i}h</span>}
-                  </div>
-                )
-              })}
-            </div>
-            <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 8 }}>
-              Baseado nas últimas {sessions.filter(s => s.startTime && s.hours > 0).slice(-25).length} sessões com hora de início registada
-            </p>
           </div>
         </div>
       )}
@@ -896,37 +809,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       )}
 
-      {/* Achievements — collapsed by default */}
-      {(() => {
-        const achs = computeAchievements(sessions)
-        if (achs.length === 0) return null
-        return (
-          <div className="card" style={{ marginBottom: 20 }}>
-            <div className="card-header" onClick={() => setShowAch(v => !v)} style={{ cursor: 'pointer', userSelect: 'none' }}>
-              <span className="card-title">Conquistas</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>{achs.length} desbloqueadas</span>
-                <ChevronDown size={16} color="var(--gray-400)" style={{ transform: showAch ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-              </div>
-            </div>
-            {showAch && (
-              <div className="card-body" style={{ padding: '4px 20px' }}>
-                {achs.map((a, i) => (
-                  <div key={i} style={{
-                    display: 'flex', alignItems: 'center', gap: 12,
-                    padding: '9px 0',
-                    borderBottom: i < achs.length - 1 ? '1px solid var(--gray-50)' : 'none',
-                  }}>
-                    <span style={{ fontSize: '1.1rem', width: 24, textAlign: 'center', flexShrink: 0 }}>{a.icon}</span>
-                    <span style={{ flex: 1, fontSize: 'var(--t-body)', color: 'var(--gray-700)' }}>{a.desc}</span>
-                    <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500, flexShrink: 0 }}>{a.date}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )
-      })()}
     </div>
   )
 }
