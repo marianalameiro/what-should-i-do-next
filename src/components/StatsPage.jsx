@@ -54,7 +54,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
     }).sort((a, b) => b.all - a.all)
   }, [sessions, subjects])
 
-  const maxSubject = Math.max(...subjectTotals.map(s => s.all), 1)
 
   // ── Heatmap (last 91 days = 13 weeks) ────────────────────────────────
   const heatmapData = useMemo(() => {
@@ -257,25 +256,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       </div>
 
       {/* Summary cards */}
-      <div className="dashboard-grid-3" style={{ marginBottom: 20 }}>
-        <div className="stat-card">
-          <div className="stat-label">Total de horas</div>
-          <div className="stat-value">{totalHours.toFixed(0)}<span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--gray-400)' }}>h</span></div>
-          <div className="stat-sub">{totalSessions} sessões registadas</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Esta semana</div>
-          <div className="stat-value">{weekHours.toFixed(1)}<span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--gray-400)' }}>h</span></div>
-          <div className="stat-sub">Média de {avgPerSession.toFixed(1)}h por sessão</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Streak semanal</div>
-          <div className="stat-value">{weeklyStreak.current}<span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--gray-400)' }}>sem</span></div>
-          <div className="stat-sub">
-            {weeklyStreak.weeksHit} semana{weeklyStreak.weeksHit !== 1 ? 's' : ''} com ≥{weeklyMin}h · recorde {weeklyStreak.best}
-          </div>
-        </div>
-      </div>
 
       {/* Weekly chart */}
       <WeeklyQuizStats />
