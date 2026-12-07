@@ -738,29 +738,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       )}
 
-      {/* Intraday timeline */}
-      {intradayData && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🕐 Quando costumas estudar</span></div>
-          <div className="card-body">
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 70 }}>
-              {intradayData.map((slot, i) => {
-                const max = Math.max(...intradayData.map(x => x.hours), 0.1)
-                return (
-                  <div key={i} title={`${i}h: ${slot.hours.toFixed(1)}h de estudo`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                    <div style={{ width: '100%', borderRadius: 2, height: Math.max(2, (slot.hours / max) * 55), background: slot.hours > 0 ? 'var(--rose-300)' : 'var(--gray-100)' }} />
-                    {i % 4 === 0 && <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>{i}h</span>}
-                  </div>
-                )
-              })}
-            </div>
-            <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 8 }}>
-              Baseado nas últimas {sessions.filter(s => s.startTime && s.hours > 0).slice(-25).length} sessões com hora de início registada
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Confidence distribution per subject */}
       {confidenceData && (
         <div className="card" style={{ marginBottom: 20 }}>
