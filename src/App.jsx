@@ -1,4 +1,4 @@
-import { addToInbox } from './utils/inbox'
+import { loadBoards } from './utils/boards'\nimport { addToInbox } from './utils/inbox'
 import { getAssessmentTypeNames } from './utils/deadlineTypes'
 import TopicsCovered, { loadTopics } from './components/TopicsCovered'
 import MoodPicker from './components/MoodPicker'
@@ -195,6 +195,19 @@ function CommandPalette({ onClose, onNavigate }) {
           action: () => onNavigate('exams'),
         }))
     } catch {}
+    try {
+      loadBoards().forEach(b => b.cards
+        .filter(c => (c.title || '').toLowerCase().includes(q) || (c.notes || '').toLowerCase().includes(q))
+        .slice(0, 4)
+        .forEach(c => results.push({
+          id: 'card-' + c.id, emoji: '🗂️', type: 'card',
+          label: c.title, sub: b.name,
+          action: () => {
+            try { sessionStorage.setItem('boards-open', JSON.stringify({ boardId: b.id, cardId: c.id })) } catch {}
+            onNavigate('boards')
+          },
+        })))
+    } catch {}
     return results
   })()
 
@@ -215,7 +228,7 @@ function CommandPalette({ onClose, onNavigate }) {
     if (e.key === 'Enter' && filtered[sel]) { filtered[sel].action(); onClose() }
   }
 
-  const TYPE_LABEL = { nav: 'Páginas', session: 'Sessões', exam: 'Exames', inbox: 'Captura rápida' }
+  const TYPE_LABEL = { nav: 'Páginas', session: 'Sessões', exam: 'Exames', inbox: 'Captura rápida', card: 'Cartões' }
 
   return (
     <div
@@ -505,7 +518,7 @@ export default function App() {
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       // 1-9 navigation
-      const map = { '1':'dashboard','2':'today','3':'schedule','4':'exams','5':'hours','6':'stats','7':'settings' }
+      const map = { '1':'dashboard','2':'today','3':'schedule','4':'exams','5':'hours','6':'stats','7':'settings','8':'boards' }
       if (map[e.key]) { e.preventDefault(); setTab(map[e.key]); return }
 
       // S — iniciar Pomodoro (selecionar cadeira)
