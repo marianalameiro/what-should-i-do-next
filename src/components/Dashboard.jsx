@@ -1,3 +1,4 @@
+import InboxList from './InboxList'
 import UpcomingDeadlines from './UpcomingDeadlines'
 import { getAssessmentTypeNames } from '../utils/deadlineTypes'
 import { useState, useEffect, useMemo } from 'react'
@@ -455,6 +456,7 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
           </span>
         </button>
       )}
+      <InboxList />
       <UpcomingDeadlines onNavigate={onNavigate} />
 
       {nextExam && (
