@@ -1,10 +1,8 @@
 import BestHours from './BestHours'
 import { WeeklyQuizStats } from './QuizViews'
 import { useState, useMemo } from 'react'
-import { ChevronDown } from 'lucide-react'
 import { getMondayOfWeek } from '../utils/dates'
 import { computeWeeklyStreak, loadWeeklyTarget } from '../utils/streak'
-import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts'
 
 function loadSessions() {
   try { return JSON.parse(localStorage.getItem('study-sessions')) || [] } catch { return [] }
@@ -17,7 +15,6 @@ function formatDate(d) {
 export default function StatsPage({ settings, onOpenCadeira }) {
   const [range, setRange] = useState('8w') // '8w' | '3m' | 'all'
   const [moodView, setMoodView] = useState('dist') // 'dist' | 'corr'
-  const [showAch, setShowAch] = useState(false)
   const subjects = (settings?.subjects || []).filter(s => !s.closed)
   const [sessions] = useState(loadSessions)
   // Humor: só conta sessões das cadeiras ativas (não fechadas)
@@ -120,122 +117,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
   const DOW_PT  = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado']
   const bestDowIdx = dowTotals.indexOf(Math.max(...dowTotals))
 
-  // ── Pattern insights ───────────────────────────────────────────────────
-  const patterns = useMemo(() => {
-    if (sessions.length < 5) return []
-    const insights = []
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const thisMonday = getMondayOfWeek(new Date())
-
-    // Best day of week
-    const dowH = Array(7).fill(0), dowC = Array(7).fill(0)
-    sessions.forEach(s => {
-      const d = new Date(s.date).getDay()
-      dowH[d] += s.hours; dowC[d]++
-    })
-    const bestDow = dowH.indexOf(Math.max(...dowH))
-    insights.push({
-      emoji: '📅',
-      title: `Rendes mais ${bestDow === 0 || bestDow === 6 ? "aos" : "às"} ${DOW_PT[bestDow]}s`,
-      sub: `${dowH[bestDow].toFixed(1)}h ${dowH[bestDow] <= 1 ? "acumulada" : "acumuladas"} — o teu melhor dia da semana`,
-      color: '#6366f1', bg: 'var(--indigo-50)',
-    })
-
-    // Weekday vs weekend
-    const wdH = [1,2,3,4,5].reduce((a,i) => a + dowH[i], 0)
-    const wdDays = [1,2,3,4,5].filter(i => dowC[i] > 0).length
-    const weH = [0,6].reduce((a,i) => a + dowH[i], 0)
-    const weDays = [0,6].filter(i => dowC[i] > 0).length
-    if (wdDays > 0 && weDays > 0) {
-      const wdAvg = wdH / wdDays, weAvg = weH / weDays
-      if (weAvg > wdAvg * 1.15) {
-        insights.push({ emoji: '🏖️', title: 'Estudas mais ao fim de semana', sub: `Média ${weAvg.toFixed(1)}h/dia vs ${wdAvg.toFixed(1)}h nos dias úteis`, color: '#0891b2', bg: 'var(--cyan-50)' })
-      } else if (wdAvg > weAvg * 1.15) {
-        insights.push({ emoji: '💼', title: 'Mais produtiva durante a semana', sub: `Média ${wdAvg.toFixed(1)}h/dia vs ${weAvg.toFixed(1)}h ao fim de semana`, color: '#0891b2', bg: 'var(--cyan-50)' })
-      }
-    }
-
-    // Mood vs hours
-    const moodSessions = activeSessions.filter(s => s.mood)
-    if (moodSessions.length >= 5) {
-      const mH = {}, mC = {}
-      moodSessions.forEach(s => { mH[s.mood] = (mH[s.mood]||0) + s.hours; mC[s.mood] = (mC[s.mood]||0) + 1 })
-      const best = Object.entries(mH).map(([m, h]) => ({ mood: m, avg: h / mC[m] })).sort((a,b) => b.avg - a.avg)[0]
-      const MOOD_NAMES = { '😴': 'Cansaço', '😐': 'Normal', '😊': 'Bem', '🔥': 'Flow' }
-      insights.push({
-        emoji: best.mood,
-        title: `Estudas mais com humor "${MOOD_NAMES[best.mood] || best.mood}"`,
-        sub: `Média de ${best.avg.toFixed(1)}h por sessão nesse estado`,
-        color: '#d97706', bg: 'var(--amber-50)',
-      })
-    }
-
-    // Trend: this week vs 4-week average
-    const thisWeekH = sessions.filter(s => new Date(s.date) >= thisMonday).reduce((a,b) => a + b.hours, 0)
-    let prev4H = 0
-    for (let i = 1; i <= 4; i++) {
-      const wS = new Date(thisMonday); wS.setDate(thisMonday.getDate() - i * 7)
-      const wE = new Date(thisMonday); wE.setDate(thisMonday.getDate() - (i-1) * 7)
-      prev4H += sessions.filter(s => { const d = new Date(s.date); return d >= wS && d < wE }).reduce((a,b) => a + b.hours, 0)
-    }
-    const avg4 = prev4H / 4
-    if (avg4 > 0.5) {
-      const diff = thisWeekH - avg4
-      const pct  = Math.abs(Math.round(diff / avg4 * 100))
-      if (Math.abs(diff) > 0.5) {
-        insights.push({
-          emoji: diff > 0 ? '📈' : '📉',
-          title: diff > 0 ? `Semana acima da média (+${pct}%)` : `Semana abaixo da média (−${pct}%)`,
-          sub: `Média últimas 4 semanas: ${avg4.toFixed(1)}h · Esta semana: ${thisWeekH.toFixed(1)}h`,
-          color: diff > 0 ? '#16a34a' : '#dc2626', bg: diff > 0 ? 'var(--green-50)' : 'var(--red-50)',
-        })
-      }
-    }
-
-    // Neglected subject this week
-    if (subjects.length > 1) {
-      const thisWeekSubjs = new Set(sessions.filter(s => new Date(s.date) >= thisMonday).map(s => s.subject))
-      const neglected = subjects.filter(s => !thisWeekSubjs.has(s.key) && sessions.some(x => x.subject === s.key))
-      if (neglected.length > 0) {
-        const w = neglected[0]
-        insights.push({ emoji: w.emoji || '📚', title: `${w.name} sem sessões esta semana`, sub: 'Nenhuma sessão registada — pode estar a acumular atraso', color: '#9333ea', bg: 'var(--purple-50)' })
-      }
-    }
-
-    // Consistency last 28 days
-    let studyDays = 0
-    for (let i = 0; i < 28; i++) {
-      const d = new Date(today); d.setDate(today.getDate() - i)
-      if (sessions.some(s => new Date(s.date).toDateString() === d.toDateString())) studyDays++
-    }
-    const conPct = Math.round(studyDays / 28 * 100)
-    insights.push({
-      emoji: conPct >= 70 ? '🏆' : conPct >= 40 ? '📊' : '⚠️',
-      title: `${conPct}% de consistência — últimos 28 dias`,
-      sub: `${studyDays} de 28 dias com pelo menos uma sessão`,
-      color: conPct >= 70 ? '#16a34a' : conPct >= 40 ? '#d97706' : '#dc2626',
-      bg:    conPct >= 70 ? 'var(--green-50)' : conPct >= 40 ? 'var(--amber-50)' : 'var(--red-50)',
-    })
-
-    // Longest streak ever
-    const allDates = new Set(sessions.map(s => new Date(s.date).toDateString()))
-    let maxStr = 0, cur = 0
-    const iter = new Date(today); iter.setDate(iter.getDate() - 365)
-    while (iter <= today) {
-      if (allDates.has(iter.toDateString())) { cur++; maxStr = Math.max(maxStr, cur) } else cur = 0
-      iter.setDate(iter.getDate() + 1)
-    }
-    if (maxStr >= 3) {
-      insights.push({
-        emoji: '🔥',
-        title: `Maior streak: ${maxStr} dias seguidos`,
-        sub: maxStr === streak ? '🎉 O teu streak atual é o teu recorde!' : `Streak atual: ${streak} dias — bate o recorde!`,
-        color: '#ea580c', bg: 'var(--orange-50)',
-      })
-    }
-
-    return insights
-  }, [sessions, subjects, streak])
 
   // Heatmap weeks grid
   const heatWeeks = []
@@ -243,29 +124,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
     heatWeeks.push(heatmapData.slice(i, i + 7))
   }
 
-  // ── Personal records ──────────────────────────────────────────────────
-  const records = useMemo(() => {
-    if (sessions.length === 0) return null
-    const bestSession = Math.max(...sessions.map(s => s.hours))
-    const dayMap = {}
-    sessions.forEach(s => { dayMap[s.date] = (dayMap[s.date] || 0) + s.hours })
-    const bestDay = Math.max(...Object.values(dayMap), 0)
-    const weekMap = {}
-    sessions.forEach(s => {
-      const monday = getMondayOfWeek(new Date(s.date)).toDateString()
-      weekMap[monday] = (weekMap[monday] || 0) + s.hours
-    })
-    const bestWeek = Math.max(...Object.values(weekMap), 0)
-    const allDates = new Set(sessions.map(s => new Date(s.date).toDateString()))
-    let maxStreak = 0, cur = 0
-    const iter = new Date(); iter.setHours(0,0,0,0); iter.setDate(iter.getDate() - 365)
-    const today = new Date(); today.setHours(0,0,0,0)
-    while (iter <= today) {
-      if (allDates.has(iter.toDateString())) { cur++; maxStreak = Math.max(maxStreak, cur) } else cur = 0
-      iter.setDate(iter.getDate() + 1)
-    }
-    return { bestSession: parseFloat(bestSession.toFixed(1)), bestDay: parseFloat(bestDay.toFixed(1)), bestWeek: parseFloat(bestWeek.toFixed(1)), maxStreak }
-  }, [sessions])
 
   // ── Goal projection (per subject) ────────────────────────────────────
   const goalProjection = useMemo(() => {
@@ -308,31 +166,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
     return { subjectData }
   }, [sessions, settings, subjects])
 
-  // ── Radar chart data (% of semester goal achieved per subject) ───────
-  const radarData = useMemo(() => {
-    if (subjects.length < 3) return null
-    let subjectTargets = {}
-    try { subjectTargets = JSON.parse(localStorage.getItem('subject-targets')) || {} } catch {}
-    const defaultPerSubject = (settings?.hoursGoal || 550) / Math.max(1, subjects.length)
-    const now = new Date()
-    const periodStart = settings?.periodStart
-      ? new Date(settings.periodStart + 'T00:00:00')
-      : sessions.length > 0 ? new Date(Math.min(...sessions.map(s => new Date(s.date).getTime()))) : null
-    const periodEnd = settings?.periodEnd
-      ? new Date(settings.periodEnd + 'T23:59:59')
-      : new Date(now.getTime() + 60 * 86400000)
-    if (!periodStart) return null
-    const totalDays = Math.max(1, (periodEnd - periodStart) / 86400000)
-    const elapsed   = Math.min(1, (now - periodStart) / (periodEnd - periodStart))
-    return subjects.map(s => {
-      const t = parseFloat(subjectTargets[s.key])
-      const target = t > 0 ? t : defaultPerSubject
-      const expectedNow = target * elapsed
-      const done = subjectTotals.find(x => x.key === s.key)?.all || 0
-      const val = expectedNow > 0 ? Math.min(150, Math.round((done / expectedNow) * 100)) : 0
-      return { subject: s.name.length > 10 ? s.name.slice(0, 9) + '…' : s.name, val, fullMark: 100 }
-    })
-  }, [subjects, subjectTotals, sessions, settings])
 
   // ── Confidence distribution per subject ──────────────────────────────
   const confidenceData = useMemo(() => {
@@ -355,21 +188,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
     try { return JSON.parse(localStorage.getItem('archived-semesters') || '[]') } catch { return [] }
   }, [])
 
-  // ── Intraday timeline (last 25 sessions with startTime) ─────────────
-  const intradayData = useMemo(() => {
-    const withTime = sessions
-      .filter(s => s.startTime && s.hours > 0)
-      .sort((a, b) => b.startTime - a.startTime)
-      .slice(0, 25)
-    if (withTime.length < 3) return null
-    const slots = Array(24).fill(0)
-    withTime.forEach(s => {
-      const startH = new Date(s.startTime).getHours()
-      const endH = Math.min(23, startH + Math.ceil(s.hours))
-      for (let h = startH; h <= endH; h++) slots[h] += s.hours / Math.max(1, endH - startH + 1)
-    })
-    return slots.map((h, i) => ({ hour: i, hours: parseFloat(h.toFixed(2)) }))
-  }, [sessions])
 
   // ── Weekly goals history (last 8 weeks) ──────────────────────────────
   const weeklyGoalHistory = useMemo(() => {
