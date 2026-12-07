@@ -1,3 +1,4 @@
+import { addToInbox } from './utils/inbox'
 import { getAssessmentTypeNames } from './utils/deadlineTypes'
 import TopicsCovered, { loadTopics } from './components/TopicsCovered'
 import MoodPicker from './components/MoodPicker'
@@ -201,6 +202,7 @@ function CommandPalette({ onClose, onNavigate }) {
     ? [
         ...navItems.filter(i => i.label.toLowerCase().includes(query.toLowerCase())),
         ...searchItems,
+        { id: 'inbox-add', emoji: '📥', type: 'inbox', label: 'Guardar na caixa de entrada', sub: query.trim(), action: () => addToInbox(query) },
       ]
     : navItems
 
@@ -209,10 +211,11 @@ function CommandPalette({ onClose, onNavigate }) {
   const handleKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(s + 1, filtered.length - 1)) }
     if (e.key === 'ArrowUp')   { e.preventDefault(); setSel(s => Math.max(s - 1, 0)) }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && query.trim()) { e.preventDefault(); addToInbox(query); onClose(); return }
     if (e.key === 'Enter' && filtered[sel]) { filtered[sel].action(); onClose() }
   }
 
-  const TYPE_LABEL = { nav: 'Páginas', session: 'Sessões', exam: 'Exames' }
+  const TYPE_LABEL = { nav: 'Páginas', session: 'Sessões', exam: 'Exames', inbox: 'Captura rápida' }
 
   return (
     <div
@@ -230,7 +233,7 @@ function CommandPalette({ onClose, onNavigate }) {
             value={query}
             onChange={e => { setQuery(e.target.value); setSel(0) }}
             onKeyDown={handleKey}
-            placeholder="Pesquisar páginas, sessões, exames, diário..."
+            placeholder="Pesquisar, ou escrever uma ideia (⌘↵ guarda na caixa de entrada)"
             style={{ flex: 1, border: 'none', outline: 'none', fontFamily: 'inherit', fontSize: 'var(--t-body)', background: 'transparent', color: 'var(--gray-900)' }}
           />
           <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 700 }}>ESC</span>
