@@ -738,26 +738,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       )}
 
-      {/* Radar chart */}
-      {radarData && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">🕸️ Equilíbrio entre cadeiras</span></div>
-          <div className="card-body">
-            <ResponsiveContainer width="100%" height={260}>
-              <RadarChart data={radarData}>
-                <PolarGrid stroke="var(--gray-200)" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: 'var(--gray-600)', fontWeight: 600 }} />
-                <Radar name="% da meta" dataKey="val" stroke="var(--rose-400)" fill="var(--rose-400)" fillOpacity={0.25} />
-                <Tooltip formatter={(v) => [`${v}%`, '% da meta esperada']} contentStyle={{ fontSize: 'var(--t-caption)', borderRadius: 'var(--r)', border: '1px solid var(--gray-200)' }} />
-              </RadarChart>
-            </ResponsiveContainer>
-            <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', textAlign: 'center', marginTop: 4 }}>
-              100% = no ritmo certo para atingir a meta · acima de 100% = adiantada · abaixo = em atraso
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Intraday timeline */}
       {intradayData && (
         <div className="card" style={{ marginBottom: 20 }}>
