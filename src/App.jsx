@@ -1,4 +1,5 @@
-import { loadBoards } from './utils/boards'\nimport { addToInbox } from './utils/inbox'
+import { loadBoards } from './utils/boards'
+import { addToInbox } from './utils/inbox'
 import { getAssessmentTypeNames } from './utils/deadlineTypes'
 import TopicsCovered, { loadTopics } from './components/TopicsCovered'
 import MoodPicker from './components/MoodPicker'
