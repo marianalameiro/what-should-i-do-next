@@ -187,7 +187,7 @@ export default function SettingsPage({ settings, setSettings }) {
       'calendar-events', 'extra-tasks', 'eisenhower-overrides',
       'energy-levels', 'gcal-config', 'gcal-events', 'groq-key', 'topics', 'topic-reviews','quiz-log', 'error-notebook', 'boards',
       'exam-schedule', 'household-tasks', 'weekly-targets', 'show-matrix', 'quick-links', 'schedule-blocks',
-      'daily-study-targets', 'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters',
+      'daily-study-targets', 'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters', 'inbox',
     ]
     const data = {}
     staticKeys.forEach(k => {
@@ -220,7 +220,7 @@ export default function SettingsPage({ settings, setSettings }) {
           throw new Error('Estrutura inválida: o ficheiro deve ser um objeto JSON')
 
         // Schema validation for known array/object keys
-        const ARRAY_KEYS = ['study-sessions','exams','extra-tasks','diary-entries','weekly-reviews','projects-v2','calendar-events','gcal-events','quick-links','topic-reviews','quiz-log', 'error-notebook','boards']
+        const ARRAY_KEYS = ['study-sessions','exams','extra-tasks','diary-entries','weekly-reviews','projects-v2','calendar-events','gcal-events','quick-links','topic-reviews','quiz-log', 'error-notebook','boards','inbox']
         const OBJECT_KEYS = ['subject-targets','eisenhower-overrides','energy-levels','topics','user-settings']
         const errors = []
         ARRAY_KEYS.forEach(k => { if (data[k] !== undefined && !Array.isArray(data[k])) errors.push(`"${k}" deve ser uma lista`) })
@@ -242,7 +242,7 @@ export default function SettingsPage({ settings, setSettings }) {
           'subject-targets','eisenhower-overrides','energy-levels','show-matrix',
           'groq-key','user-settings','calendar-events','gcal-events',
           'quick-links','schedule-blocks','daily-study-targets','topic-reviews','quiz-log', 'error-notebook', 'boards',
-          'weekly-targets','subject-ects','old-grades','weekly-plans','archived-semesters',
+          'weekly-targets','subject-ects','old-grades','weekly-plans','archived-semesters','inbox',
         ])
         Object.entries(data).forEach(([key, value]) => {
           const allowed = ALLOWED_KEYS.has(key)
