@@ -38,8 +38,7 @@ const CadeiraPage   = lazy(() => import("./components/CadeiraPage"))
 const Dashboard     = lazy(() => import("./components/Dashboard"))
 const DailyView     = lazy(() => import("./components/DailyView"))
 const ExamsView     = lazy(() => import("./components/ExamsView"))
-const StudyHours    = lazy(() => import("./components/StudyHours"))
-const StatsPage     = lazy(() => import("./components/StatsPage"))
+const BalancoPage   = lazy(() => import("./components/BalancoPage"))
 const SchedulePage  = lazy(() => import("./components/SchedulePage"))
 const BoardsPage    = lazy(() => import("./components/BoardsPage"))
 
@@ -48,8 +47,7 @@ const TABS = [
   { id: "today",     icon: ListTodo,     label: "Hoje",            emoji: "📋" },
   { id: "schedule",  icon: CalendarDays, label: "Horário",         emoji: <CalendarEmoji /> },
   { id: "exams",     icon: Target,       label: "Exames",          emoji: "🎯" },
-  { id: "hours",     icon: Timer,        label: "Horas",           emoji: "⏱️" },
-  { id: "stats",     icon: BarChart3,    label: "Estatísticas",    emoji: "📊" },
+  { id: "hours",     icon: Timer,        label: "Balanço",           emoji: "⏱️" },
   { id: "boards",    icon: Kanban,       label: "Quadros",         emoji: "🗂️" },
   { id: "settings",  icon: Settings,     label: "Definições",      emoji: "⚙️" },
 ]
@@ -519,7 +517,7 @@ export default function App() {
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       // 1-9 navigation
-      const map = { '1':'dashboard','2':'today','3':'schedule','4':'exams','5':'hours','6':'stats','7':'settings','8':'boards' }
+      const map = { '1':'dashboard','2':'today','3':'schedule','4':'exams','5':'hours','6':'hours','7':'settings','8':'boards' }
       if (map[e.key]) { e.preventDefault(); setTab(map[e.key]); return }
 
       // S — iniciar Pomodoro (selecionar cadeira)
@@ -1289,8 +1287,8 @@ export default function App() {
                     />
                   )}
                   {tab === "exams" && <ExamsView settings={settings} />}
-                  {tab === "hours" && <StudyHours settings={settings} />}
-                  {tab === "stats" && <StatsPage settings={settings} onOpenCadeira={setActiveSubjectKey} />}
+                  {tab === "hours" && <BalancoPage settings={settings} onOpenCadeira={setActiveSubjectKey} />}
+                  {tab === "stats" && <BalancoPage settings={settings} onOpenCadeira={setActiveSubjectKey} initial="stats" />}
                   {tab === "settings" && <SettingsPage settings={settings} setSettings={setSettings} />}
                   {tab === "boards" && <BoardsPage settings={settings} />}
                 </>
