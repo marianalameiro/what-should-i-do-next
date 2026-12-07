@@ -1,3 +1,4 @@
+import UpcomingDeadlines from './UpcomingDeadlines'
 import { getAssessmentTypeNames } from '../utils/deadlineTypes'
 import { useState, useEffect, useMemo } from 'react'
 import { Clock, ChevronRight, Target, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
@@ -454,6 +455,8 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
           </span>
         </button>
       )}
+      <UpcomingDeadlines onNavigate={onNavigate} />
+
       {nextExam && (
         <div className="exam-card" style={{ cursor: 'pointer', marginBottom: 14 }} onClick={() => onNavigate('exams')}>
           <div className="exam-countdown">
