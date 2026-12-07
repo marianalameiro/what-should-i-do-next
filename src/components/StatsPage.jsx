@@ -468,41 +468,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       </div>
 
       {/* Goal projection — per subject */}
-      {goalProjection && (
-        <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header">
-            <span className="card-title">🎯 Projeção da meta</span>
-            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>até ao dia do exame</span>
-          </div>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {goalProjection.subjectData.map(s => (
-              <div key={s.key}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: 'var(--gray-800)' }}>{s.emoji} {s.name}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)' }}>{s.done}h <span style={{ color: 'var(--gray-300)' }}>/</span> {s.target}h</span>
-                    <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: s.onTrack ? '#16a34a' : '#dc2626' }}>
-                      {s.pct}% {s.onTrack ? '✅' : '⚠️'}
-                    </span>
-                  </div>
-                </div>
-                <div className="progress-wrap" style={{ height: 8 }}>
-                  <div className="progress-fill" style={{ width: `${s.pct}%`, height: '100%', background: s.onTrack ? '#16a34a' : (s.color || 'var(--rose-400)') }} />
-                </div>
-                <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 4 }}>
-                  {s.hasExam
-                    ? `📅 Exame ${s.deadline.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })} · ${s.daysRemaining}d`
-                    : `⏳ Fim do semestre · ${s.daysRemaining}d`}
-                  {' — '}
-                  {s.onTrack
-                    ? `projeção ${s.projected}h, no bom caminho`
-                    : `projeção ${s.projected}h, faltam ${(s.target - s.done).toFixed(1)}h para a meta`}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Weekly goals history */}
       {weeklyGoalHistory && (
