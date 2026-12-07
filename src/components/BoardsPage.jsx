@@ -2,20 +2,23 @@ import { useState, useEffect } from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
 import { BOARD_TEMPLATES, loadBoards, saveBoards, createBoard, addCard, updateCard, moveCard, removeCard, removeBoard, addColumn } from '../utils/boards'
 
+const readPending = () => { try { return JSON.parse(sessionStorage.getItem('boards-open') || 'null') } catch { return null } }
+
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 export default function BoardsPage({ settings }) {
   const [boards, setBoards] = useState(() => loadBoards())
-  const [activeId, setActiveId] = useState(() => loadBoards()[0]?.id || null)
+  const [activeId, setActiveId] = useState(() => readPending()?.boardId || loadBoards()[0]?.id || null)
   const [dragId, setDragId] = useState(null)
   const [overCol, setOverCol] = useState(null)
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(() => readPending()?.cardId || null)
   const [drafts, setDrafts] = useState({})
   const [newCol, setNewCol] = useState('')
   const [newItem, setNewItem] = useState('')
   const subjects = settings?.subjects || []
 
   const refresh = () => setBoards(loadBoards())
+  useEffect(() => { try { sessionStorage.removeItem('boards-open') } catch {} }, [])
   useEffect(() => {
     window.addEventListener('cloud-sync-updated', refresh)
     return () => window.removeEventListener('cloud-sync-updated', refresh)
