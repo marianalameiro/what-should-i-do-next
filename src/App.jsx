@@ -21,7 +21,7 @@ class ErrorBoundary extends Component {
     return this.props.children
   }
 }
-import { BookOpen, ListTodo, CalendarDays, Target, Timer, BarChart3, Settings, LogOut, ChevronLeft, ChevronRight } from 'lucide-react'
+import { BookOpen, ListTodo, CalendarDays, Target, Timer, BarChart3, Settings, LogOut, ChevronLeft, ChevronRight, Kanban } from 'lucide-react'
 import { supabase } from "./lib/supabase"
 import { startCloudSync, stopCloudSync } from "./lib/cloudSync"
 import { useUserSettings } from "./hooks/useUserSettings"
@@ -39,6 +39,7 @@ const ExamsView     = lazy(() => import("./components/ExamsView"))
 const StudyHours    = lazy(() => import("./components/StudyHours"))
 const StatsPage     = lazy(() => import("./components/StatsPage"))
 const SchedulePage  = lazy(() => import("./components/SchedulePage"))
+const BoardsPage    = lazy(() => import("./components/BoardsPage"))
 
 const TABS = [
   { id: "dashboard", icon: BookOpen,     label: "Diário de Bordo", emoji: "🏠" },
@@ -47,6 +48,7 @@ const TABS = [
   { id: "exams",     icon: Target,       label: "Exames",          emoji: "🎯" },
   { id: "hours",     icon: Timer,        label: "Horas",           emoji: "⏱️" },
   { id: "stats",     icon: BarChart3,    label: "Estatísticas",    emoji: "📊" },
+  { id: "boards",    icon: Kanban,       label: "Quadros",         emoji: "🗂️" },
   { id: "settings",  icon: Settings,     label: "Definições",      emoji: "⚙️" },
 ]
 
@@ -1273,6 +1275,7 @@ export default function App() {
                   {tab === "hours" && <StudyHours settings={settings} />}
                   {tab === "stats" && <StatsPage settings={settings} onOpenCadeira={setActiveSubjectKey} />}
                   {tab === "settings" && <SettingsPage settings={settings} setSettings={setSettings} />}
+                  {tab === "boards" && <BoardsPage settings={settings} />}
                 </>
               )}
             </>
