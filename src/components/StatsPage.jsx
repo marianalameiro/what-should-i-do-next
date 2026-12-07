@@ -3,7 +3,6 @@ import { WeeklyQuizStats } from './QuizViews'
 import { useState, useMemo } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { getMondayOfWeek } from '../utils/dates'
-import { computeAchievements } from '../utils/achievements'
 import { computeWeeklyStreak, loadWeeklyTarget } from '../utils/streak'
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts'
 
@@ -810,37 +809,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         </div>
       )}
 
-      {/* Achievements — collapsed by default */}
-      {(() => {
-        const achs = computeAchievements(sessions)
-        if (achs.length === 0) return null
-        return (
-          <div className="card" style={{ marginBottom: 20 }}>
-            <div className="card-header" onClick={() => setShowAch(v => !v)} style={{ cursor: 'pointer', userSelect: 'none' }}>
-              <span className="card-title">Conquistas</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>{achs.length} desbloqueadas</span>
-                <ChevronDown size={16} color="var(--gray-400)" style={{ transform: showAch ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-              </div>
-            </div>
-            {showAch && (
-              <div className="card-body" style={{ padding: '4px 20px' }}>
-                {achs.map((a, i) => (
-                  <div key={i} style={{
-                    display: 'flex', alignItems: 'center', gap: 12,
-                    padding: '9px 0',
-                    borderBottom: i < achs.length - 1 ? '1px solid var(--gray-50)' : 'none',
-                  }}>
-                    <span style={{ fontSize: '1.1rem', width: 24, textAlign: 'center', flexShrink: 0 }}>{a.icon}</span>
-                    <span style={{ flex: 1, fontSize: 'var(--t-body)', color: 'var(--gray-700)' }}>{a.desc}</span>
-                    <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500, flexShrink: 0 }}>{a.date}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )
-      })()}
     </div>
   )
 }
