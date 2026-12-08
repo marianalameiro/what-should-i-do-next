@@ -1,8 +1,9 @@
-import BestHours from './BestHours'
+import { BestHoursTip } from './BestHours'
 import { WeeklyQuizStats } from './QuizViews'
 import { useState, useMemo } from 'react'
 import { getMondayOfWeek } from '../utils/dates'
 import { computeWeeklyStreak, loadWeeklyTarget } from '../utils/streak'
+import { getSubjectLabel } from '../utils/subjectLabels'
 
 function loadSessions() {
   try { return JSON.parse(localStorage.getItem('study-sessions')) || [] } catch { return [] }
@@ -12,7 +13,7 @@ function formatDate(d) {
   return d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })
 }
 
-export default function StatsPage({ settings, onOpenCadeira }) {
+export default function StatsPage({ settings, onOpenCadeira, embedded = false }) {
   const [range, setRange] = useState('8w') // '8w' | '3m' | 'all'
   const [moodView, setMoodView] = useState('dist') // 'dist' | 'corr'
   const subjects = (settings?.subjects || []).filter(s => !s.closed)
@@ -59,8 +60,8 @@ export default function StatsPage({ settings, onOpenCadeira }) {
   const heatmapData = useMemo(() => {
     const days = []
     const today = new Date(); today.setHours(0, 0, 0, 0)
-    // Start from Monday 13 weeks ago
-    const start = getMondayOfWeek(new Date(today.getTime() - 12 * 7 * 86400000))
+    // Keep 52 calendar weeks so the day squares fill a GitHub-style grid.
+    const start = getMondayOfWeek(new Date(today.getTime() - 51 * 7 * 86400000))
     const sessionMap = {}
     sessions.forEach(s => {
       const key = new Date(s.date).toDateString()
@@ -225,10 +226,11 @@ export default function StatsPage({ settings, onOpenCadeira }) {
   }, [sessions, settings])
 
   if (sessions.length === 0) {
+    if (embedded) return null
     return (
       <div className="fade-in">
         <div className="page-header">
-          <h1>📊 Estatísticas</h1>
+          <h1>Estatísticas</h1>
           <p className="subtitle">Os teus padrões de estudo, em gráficos</p>
         </div>
         <div style={{
@@ -249,16 +251,20 @@ export default function StatsPage({ settings, onOpenCadeira }) {
   }
 
   return (
-    <div className="fade-in">
-      <div className="page-header">
-        <h1>📊 Estatísticas</h1>
-        <p className="subtitle">Gráficos e análise histórica — para registar sessões e metas vai a Horas ⏱️</p>
-      </div>
+    <div className={embedded ? '' : 'fade-in'}>
+      {!embedded && (
+        <>
+          <div className="page-header">
+            <h1>Estatísticas</h1>
+          </div>
+          <BestHoursTip />
+        </>
+      )}
 
       {/* Summary cards */}
 
       {/* Weekly chart */}
-      <WeeklyQuizStats />
+      <WeeklyQuizStats settings={settings} />
 
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-header">
@@ -336,17 +342,17 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       {/* Heatmap */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-header">
-          <span className="card-title">Atividade (últimas 13 semanas)</span>
+          <span className="card-title">Atividade (últimas 52 semanas)</span>
         </div>
         <div className="card-body" style={{ overflowX: 'auto' }}>
-          <div style={{ display: 'flex', gap: 3, minWidth: 'fit-content' }}>
+          <div style={{ display: 'flex', gap: 3, minWidth: 760, width: '100%' }}>
             {heatWeeks.map((week, wi) => (
-              <div key={wi} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div key={wi} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {week.map((day, di) => (
                   <div key={di}
                     title={`${day.date.toLocaleDateString('pt-PT')} · ${day.hours.toFixed(1)}h`}
                     style={{
-                      width: 14, height: 14, borderRadius: 3,
+                      width: '100%', aspectRatio: '1 / 1', borderRadius: 2, flexShrink: 0,
                       background: heatColor(day.hours),
                       cursor: 'default',
                     }}
@@ -387,7 +393,7 @@ export default function StatsPage({ settings, onOpenCadeira }) {
         return (
           <div className="card" style={{ marginBottom: 20 }}>
             <div className="card-header">
-              <span className="card-title">Humor nas sessões (cadeiras ativas)</span>
+              <span className="card-title">Humor nas sessões · {getSubjectLabel(settings, 2).toLowerCase()}</span>
               <div style={{ display: 'flex', gap: 4 }}>
                 <button onClick={() => setMoodView('dist')} className={moodView === 'dist' ? 'btn btn-primary' : 'btn btn-secondary'} style={{ fontSize: 'var(--t-caption)', padding: '4px 10px' }}>Frequência</button>
                 <button onClick={() => setMoodView('corr')} className={moodView === 'corr' ? 'btn btn-primary' : 'btn btn-secondary'} style={{ fontSize: 'var(--t-caption)', padding: '4px 10px' }}>Média de horas</button>
@@ -438,8 +444,6 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       })()}
 
       {/* Day of week breakdown */}
-      <BestHours />
-
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-header">
           <span className="card-title">Horas por dia da semana</span>
@@ -539,33 +543,18 @@ export default function StatsPage({ settings, onOpenCadeira }) {
       {/* Semester comparison */}
       {archivedSemesters.length > 0 && (
         <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header"><span className="card-title">📅 Comparação entre semestres</span></div>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-500)', letterSpacing: '0.07em', marginBottom: 6 }}>SEMESTRE ATUAL</p>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span style={{ fontWeight: 800, fontSize: '1.2rem', color: 'var(--gray-900)' }}>{totalHours.toFixed(0)}h</span>
-                <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>{totalSessions} sessões</span>
-              </div>
-            </div>
+          <div className="card-header" style={{ padding: '10px 14px' }}>
+            <span className="card-title">📅 Comparação entre semestres</span>
+            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>Atual: {totalHours.toFixed(0)}h · {totalSessions} sessões</span>
+          </div>
+          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 14px' }}>
             {archivedSemesters.slice(0, 4).map(sem => (
-              <div key={sem.id} style={{ padding: '10px 12px', background: 'var(--gray-50)', borderRadius: 'var(--r)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: 'var(--gray-700)' }}>{sem.name}</span>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                    <span style={{ fontWeight: 800, color: 'var(--gray-900)' }}>{sem.totalHours}h</span>
-                    <span style={{ fontSize: 'var(--t-caption)', color: sem.totalHours >= totalHours ? '#16a34a' : '#dc2626' }}>
-                      {sem.totalHours >= totalHours ? '▲' : '▼'} vs atual
-                    </span>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                  {Object.entries(sem.bySubject).sort((a,b) => b[1]-a[1]).slice(0,5).map(([subj, h]) => (
-                    <span key={subj} style={{ fontSize: 'var(--t-caption)', background: 'var(--white)', padding: '2px 8px', borderRadius: 99, border: '1px solid var(--gray-200)', color: 'var(--gray-600)' }}>
-                      {subj}: {h}h
-                    </span>
-                  ))}
-                </div>
+              <div key={sem.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', background: 'var(--gray-50)', borderRadius: 'var(--r)' }}>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-700)' }}>{sem.name}</span>
+                <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-900)' }}>{sem.totalHours}h</span>
+                <span style={{ fontSize: 'var(--t-caption)', color: sem.totalHours >= totalHours ? '#16a34a' : '#dc2626' }}>
+                  {sem.totalHours >= totalHours ? '▲' : '▼'} atual
+                </span>
               </div>
             ))}
           </div>

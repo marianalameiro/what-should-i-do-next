@@ -7,6 +7,7 @@ import { getMondayOfWeek } from '../utils/dates'
 import { useToast, ToastContainer } from './Toast'
 import { computeAchievements } from '../utils/achievements'
 import { CONFIDENCE } from '../constants'
+import { getSubjectLabel } from '../utils/subjectLabels'
 
 const TODAY = new Date()
 TODAY.setHours(0, 0, 0, 0)
@@ -97,7 +98,7 @@ function statusIcon(done, target) {
   return <TrendingDown size={13} />
 }
 
-export default function StudyHours({ settings }) {
+export default function StudyHours({ settings, embedded = false }) {
   const subjects = (settings?.subjects || []).filter(s => !s.closed)
 
   const periodEnd     = settings?.periodEnd ? new Date(settings.periodEnd) : new Date(Date.now() + 120 * 86400000)
@@ -191,28 +192,12 @@ export default function StudyHours({ settings }) {
 
   const dowLabel  = DOW_LABELS[TODAY.getDay()]
 
-  // Weekday breakdown: average hours per day of week from all sessions
-  const dowBreakdown = (() => {
-    const totals = [0,0,0,0,0,0,0]
-    const counts = [0,0,0,0,0,0,0]
-    sessions.forEach(s => {
-      const dow = new Date(s.date).getDay()
-      totals[dow] += s.hours
-      counts[dow]++
-    })
-    return [1,2,3,4,5,6,0].map(dow => ({
-      label: ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][dow],
-      avg: counts[dow] > 0 ? totals[dow] / counts[dow] : 0,
-      dow,
-    }))
-  })()
-
   return (
-    <div className="fade-in">
+    <div className={embedded ? '' : 'fade-in'}>
       <ToastContainer toasts={toasts} onDismiss={dismiss} />
       <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
         <div>
-          <h1>⏱️ Horas de Estudo</h1>
+          {!embedded && <h1>⏱️ Horas de Estudo</h1>}
           <p className="subtitle">
             {DAYS_REMAINING} dias restantes · {WEEKS_REMAINING.toFixed(1)} semanas · Hoje é {dowLabel}
           </p>
@@ -238,7 +223,7 @@ export default function StudyHours({ settings }) {
           <div className="card-body">
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
               <div>
-                <label className="form-label">Cadeira</label>
+                <label className="form-label">{getSubjectLabel(settings)}</label>
                 <select className="form-input" value={form.subject} onChange={e => setForm(p => ({ ...p, subject: e.target.value }))}>
                   {subjects.map(s => <option key={s.key} value={s.key}>{s.emoji} {s.name}</option>)}
                 </select>
@@ -326,7 +311,7 @@ export default function StudyHours({ settings }) {
       {showTargets && (
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="card-header">
-            <span className="card-title">Meta de horas por cadeira (semestre total)</span>
+            <span className="card-title">Meta de horas por {getSubjectLabel(settings, 2).toLowerCase()} (semestre total)</span>
           </div>
           <div style={{ padding: '12px 20px' }}>
             {subjects.map(s => (
@@ -411,41 +396,6 @@ export default function StudyHours({ settings }) {
           </div>
         </div>
       </div>
-
-      {/* Weekday breakdown */}
-      {sessions.length >= 5 && (
-        <div className="card" style={{ marginBottom: 14, padding: '16px 20px' }}>
-          <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-400)', letterSpacing: '0.07em', marginBottom: 14 }}>
-            Média de horas por dia da semana
-          </p>
-          {(() => {
-            const maxAvg = Math.max(...dowBreakdown.map(d => d.avg), 0.1)
-            const best = dowBreakdown.reduce((b, d) => d.avg > b.avg ? d : b, dowBreakdown[0])
-            const todayDow = TODAY.getDay()
-            return (
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 80 }}>
-                {dowBreakdown.map(d => {
-                  const pct = d.avg > 0 ? d.avg / maxAvg : 0
-                  const isToday = d.dow === todayDow
-                  const isBest = d.dow === best.dow
-                  const color = isBest ? '#16a34a' : isToday ? 'var(--rose-400)' : 'var(--gray-300)'
-                  return (
-                    <div key={d.dow} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: '100%', justifyContent: 'flex-end' }}>
-                      {d.avg > 0 && (
-                        <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color, lineHeight: 1 }}>
-                          {d.avg.toFixed(1)}h
-                        </span>
-                      )}
-                      <div style={{ width: '100%', height: `${Math.max(pct * 52, d.avg > 0 ? 4 : 2)}px`, background: color, borderRadius: '4px 4px 0 0', transition: 'height 0.3s', opacity: d.avg > 0 ? 1 : 0.25 }} />
-                      <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: isToday ? 'var(--rose-400)' : 'var(--gray-400)', lineHeight: 1 }}>{d.label}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            )
-          })()}
-        </div>
-      )}
 
       {/* Per subject */}
 

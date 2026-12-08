@@ -2,9 +2,7 @@ import PendingReviews from './PendingReviews'
 import { useState, useEffect, useRef } from 'react'
 import { getTasksForDay, getSubjectsMap } from '../data/schedule'
 import { Check, Plus, X, Settings2 } from 'lucide-react'
-import { CalendarView } from './CalendarView'
-import { getMondayOfWeek } from '../utils/dates'
-import { QUADRANTS, ENERGY_LEVELS, PERIODS, DAY_NAMES_SHORT as DAY_NAMES, DAY_NAMES_FULL as DAY_FULL, WEEK_DAYS } from '../constants'
+import { QUADRANTS, ENERGY_LEVELS, PERIODS } from '../constants'
 import { useToast, ToastContainer } from './Toast'
 
 function getCurrentPeriod() {
@@ -35,13 +33,6 @@ function saveMatrix(m) { localStorage.setItem('eisenhower-overrides', JSON.strin
 function loadEnergy()  { try { return JSON.parse(localStorage.getItem('energy-levels')) || {} } catch { return {} } }
 function saveEnergy(e) { localStorage.setItem('energy-levels', JSON.stringify(e)) }
 
-function getDateForDow(dow, monday) {
-  const idx = WEEK_DAYS.indexOf(dow)
-  const d = new Date(monday)
-  d.setDate(monday.getDate() + idx)
-  return d
-}
-
 function loadDone(date) {
   try { return JSON.parse(localStorage.getItem(`tasks-${date.toDateString()}`)) || {} }
   catch { return {} }
@@ -56,99 +47,82 @@ function saveExtra(tasks) {
   localStorage.setItem('extra-tasks', JSON.stringify(tasks))
 }
 
-function getCompletionPct(date) {
-  const dateStr = date.toDateString();
-  const schedule = getTasksForDay(date.getDay());
-  const ids = schedule.flatMap(g => g.tasks.map(t => t.id));
-  
-  // Captura tarefas extras desta data especifica E TODAS as tarefas com recorrencia diaria
-  const extraTasks = JSON.parse(localStorage.getItem("extra-tasks") || "[]").filter(t => {
-    return t.date === dateStr || new Date(t.date).toDateString() === dateStr || t.recurring === "daily" || t.isDaily === true;
-  });
-  
-  const done = loadDone(date);
-  const totalTasks = ids.length + extraTasks.length;
-  if (totalTasks === 0) return 100;
-  
-  const completed = ids.filter(id => done[id]).length + extraTasks.filter(t => done[t.id]).length;
-  return Math.round((completed / totalTasks) * 100);
-}
-
-function hasPendingExtrasForDate(date) {
-  const dateStr = date.toDateString()
-  const dow = date.getDay()
-  const doneMap = loadDone(date)
-  return loadExtra().some(t => {
-    if (doneMap[t.id]) return false
-    if (t.recurrence === 'daily') return false  // daily applies to every day — skip to avoid noise
-    if (t.recurrence === 'weekly') return t.createdDow === dow
-    const eff = t.createdDate || (() => {
-      try {
-        const ts = parseInt(t.id.replace('extra-', ''), 10)
-        return (!isNaN(ts) && ts > 1e12) ? new Date(ts).toDateString() : null
-      } catch { return null }
-    })()
-    return eff === dateStr
-  })
-}
-
-function getIncompletePastDays(todayMonday) {
-  const result = []
-  for (let w = 1; w <= 4; w++) {
-    const prevMonday = new Date(todayMonday)
-    prevMonday.setDate(todayMonday.getDate() - 7 * w)
-    WEEK_DAYS.forEach(dow => {
-      const date = getDateForDow(dow, prevMonday)
-      if (date >= todayMonday) return
-      const schedule = getTasksForDay(dow)
-      const hasRealTasks = schedule.some(g => g.tasks.length > 0)
-      const pct = getCompletionPct(date)
-      if ((hasRealTasks && pct < 100 && pct > 0) || hasPendingExtrasForDate(date)) result.push(date)
-    })
-  }
-  return result
-}
-
-// Um dia só aparece na faixa se tiver tarefas (horário fixo, extras, diárias ou semanais).
-function extraCreatedDay(t) {
+function loadTaskTags() {
   try {
-    if (t.createdDate) { const d = new Date(t.createdDate); d.setHours(0, 0, 0, 0); return isNaN(d) ? null : d }
-    const ts = parseInt(String(t.id).replace('extra-', ''), 10)
-    if (!isNaN(ts) && ts > 1e12) { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d }
-  } catch {}
-  return null
+    const value = JSON.parse(localStorage.getItem('task-tags') || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    return Object.fromEntries(Object.entries(value).filter(([, tags]) =>
+      Array.isArray(tags) && tags.every(tag => typeof tag === 'string')
+    ))
+  } catch {
+    return {}
+  }
 }
 
-function dayHasPending(date) {
-  const dateStr = date.toDateString()
-  const dow = date.getDay()
-  const done = loadDone(date)
-  const fixed = getTasksForDay(dow).flatMap(g => g.tasks.map(t => t.id))
-  const hidden = (() => { try { return JSON.parse(localStorage.getItem(`hidden-tasks-${dateStr}`)) || [] } catch { return [] } })()
-  if (fixed.some(id => !done[id] && !hidden.includes(id))) return true
-  return loadExtra().some(t => {
-    if (done[t.id]) return false
-    const created = extraCreatedDay(t)
-    if (t.recurrence === 'daily') return !created || date >= created
-    if (t.recurrence === 'weekly') return t.createdDow === dow && (!created || date >= created)
-    if (t.date && new Date(t.date).toDateString() === dateStr) return true
-    return !!created && created.toDateString() === dateStr
-  })
+function saveTaskTags(tags) {
+  localStorage.setItem('task-tags', JSON.stringify(tags))
 }
 
-export default function DailyView() {
+function TaskTagEditor({ taskId, tags, activeTag, onFilter, onSave, style }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const save = () => {
+    const seen = new Set()
+    const next = draft.split(',').map(tag => tag.trim()).filter(tag => {
+      const key = tag.toLocaleLowerCase()
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    onSave(taskId, next)
+    setEditing(false)
+  }
+
+  return (
+    <div draggable={false} onDragStart={event => event.stopPropagation()} onClick={event => event.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0, ...style }}>
+      {tags.map(tag => (
+        <button key={tag} type="button" aria-pressed={activeTag === tag}
+          onClick={() => onFilter(tag)} title={`Filtrar por ${tag}`}
+          style={{ border: `1px solid ${activeTag === tag ? 'var(--accent-400)' : 'var(--gray-200)'}`, borderRadius: 999, padding: '2px 8px', background: activeTag === tag ? 'var(--accent-50)' : 'var(--white)', color: 'var(--gray-600)', font: 'inherit', fontSize: 'var(--t-caption)', lineHeight: 1.4, cursor: 'pointer' }}>
+          {tag}
+        </button>
+      ))}
+      {editing ? (
+        <form onSubmit={event => { event.preventDefault(); save() }} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <input autoFocus aria-label="Etiquetas separadas por vírgulas" value={draft} onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape') setEditing(false) }}
+            placeholder="Revisão, Exame"
+            style={{ width: 150, maxWidth: '45vw', border: '1px solid var(--gray-200)', borderRadius: 6, padding: '3px 7px', font: 'inherit', fontSize: 'var(--t-caption)', color: 'var(--gray-700)', background: 'var(--white)', outline: 'none' }} />
+          <button type="submit" title="Guardar etiquetas" style={{ border: 'none', background: 'none', color: 'var(--accent-500)', font: 'inherit', fontWeight: 700, cursor: 'pointer' }}>Guardar</button>
+          <button type="button" onClick={() => setEditing(false)} title="Cancelar" style={{ border: 'none', background: 'none', color: 'var(--gray-400)', font: 'inherit', cursor: 'pointer' }}>Cancelar</button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => { setDraft(tags.join(', ')); setEditing(true) }}
+          title={tags.length ? 'Editar etiquetas' : 'Adicionar etiquetas'}
+          style={{ border: '1px dashed var(--gray-300)', borderRadius: 999, padding: '2px 8px', background: 'transparent', color: 'var(--gray-500)', font: 'inherit', fontSize: 'var(--t-caption)', lineHeight: 1.4, cursor: 'pointer' }}>
+          + Etiqueta
+        </button>
+      )}
+    </div>
+  )
+}
+
+export default function DailyView({ settings }) {
   const SUBJECTS = getSubjectsMap()
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const todayMonday = getMondayOfWeek(today)
-
-  const [selectedDate, setSelectedDate] = useState(today)
+  const [today] = useState(() => {
+    const date = new Date()
+    date.setHours(0, 0, 0, 0)
+    return date
+  })
+  const selectedDate = today
   const [done, setDone]                 = useState(() => loadDone(today))
   const [extraTasks, setExtraTasks]     = useState(loadExtra)
   const [newTask, setNewTask]           = useState('')
   const [newTaskEmoji, setNewTaskEmoji] = useState('')
   const [newTaskQuadrant, setNewTaskQuadrant] = useState('Q1')
   const [showUrgency, setShowUrgency] = useState(false)
+  const [showExtraOptions, setShowExtraOptions] = useState(false)
   const [newTaskMins, setNewTaskMins]   = useState('')
   const [newTaskRecurrence, setNewTaskRecurrence] = useState('none')
   const [taskFilter, setTaskFilter]     = useState('all') // 'all'|'Q1'|'Q2'|'Q3'|'Q4'
@@ -157,6 +131,8 @@ export default function DailyView() {
   const [showMatrix, setShowMatrix]     = useState(() => { try { return JSON.parse(localStorage.getItem('show-matrix')) ?? false } catch { return false } })
   const [addedTask, setAddedTask]       = useState('')
   const [editingId, setEditingId]       = useState(null)
+  const [taskTags, setTaskTags]         = useState(loadTaskTags)
+  const [activeTaskTag, setActiveTaskTag] = useState('')
   const [energyLevels, setEnergyLevels] = useState(loadEnergy)
   const [activePeriod, setActivePeriod] = useState(getCurrentPeriod)
   const [widgetSyncVersion, setWidgetSyncVersion] = useState(0)
@@ -174,8 +150,6 @@ export default function DailyView() {
     } catch { return new Set() }
   })()
   const isWeekend = selectedDate.getDay() === 0 || selectedDate.getDay() === 6
-  const isToday   = dateStr === today.toDateString()
-
   const energyKey     = `${dateStr}-${activePeriod}`
   const currentEnergy = ENERGY_LEVELS.find(e => e.id === energyLevels[energyKey]) || null
 
@@ -230,6 +204,14 @@ export default function DailyView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem(`tasks-${dateStr}`, JSON.stringify(done)) }, [done])
   useEffect(() => { saveExtra(extraTasks) }, [extraTasks])
+  useEffect(() => { saveTaskTags(taskTags) }, [taskTags])
+  useEffect(() => {
+    const refresh = event => {
+      if (event.detail?.key === 'task-tags') setTaskTags(loadTaskTags())
+    }
+    window.addEventListener('cloud-sync-updated', refresh)
+    return () => window.removeEventListener('cloud-sync-updated', refresh)
+  }, [])
   useEffect(() => { saveMatrix(matrixOverrides) }, [matrixOverrides])
   useEffect(() => { saveEnergy(energyLevels) }, [energyLevels])
   useEffect(() => { localStorage.setItem('show-matrix', JSON.stringify(showMatrix)) }, [showMatrix])
@@ -478,6 +460,22 @@ export default function DailyView() {
   const allExtraTasks = resolvedExtraTasks
   const allTasks     = [...allScheduledTasks, ...allExtraTasks]
   const pendingTasks = allTasks.filter(t => !done[t.id])
+  const tagsForTask = task => Array.isArray(taskTags[task.id]) ? taskTags[task.id] : []
+  const availableTags = [...new Set(pendingTasks.flatMap(tagsForTask))].sort((a, b) => a.localeCompare(b, 'pt'))
+  const matchesActiveTag = task => !activeTaskTag || tagsForTask(task).includes(activeTaskTag)
+  const taggedPendingTasks = pendingTasks.filter(matchesActiveTag)
+
+  useEffect(() => {
+    if (activeTaskTag && !availableTags.includes(activeTaskTag)) setActiveTaskTag('')
+  }, [activeTaskTag, availableTags.join('\u0000')])
+
+  const saveTagsForTask = (taskId, tags) => setTaskTags(prev => {
+    const next = { ...prev }
+    if (tags.length) next[taskId] = tags
+    else delete next[taskId]
+    return next
+  })
+  const toggleTaskTagFilter = tag => setActiveTaskTag(current => current === tag ? '' : tag)
 
   useEffect(() => {
     if (dateStr !== today.toDateString()) return
@@ -491,7 +489,7 @@ export default function DailyView() {
 
   const byQuadrant = {}
   Object.keys(QUADRANTS).forEach(q => { byQuadrant[q] = [] })
-  pendingTasks.forEach(task => {
+  taggedPendingTasks.forEach(task => {
     const q = getQuadrant(task.id, task.label)
     if (taskFilter === 'all' || taskFilter === q) byQuadrant[q].push(task)
   })
@@ -505,6 +503,16 @@ export default function DailyView() {
   const allCount  = allIds.length
   const pct       = allCount === 0 ? 0 : Math.round((doneCount / allCount) * 100)
   const pendingMins = pendingTasks.filter(t => t.mins).reduce((a, t) => a + t.mins, 0)
+  const renderTagEditor = (task, style) => (
+    <TaskTagEditor
+      taskId={task.id}
+      tags={tagsForTask(task)}
+      activeTag={activeTaskTag}
+      onFilter={toggleTaskTagFilter}
+      onSave={saveTagsForTask}
+      style={style}
+    />
+  )
 
   const [confetti, setConfetti] = useState([])
   const confettiShownDates = useRef(new Set())
@@ -538,18 +546,6 @@ export default function DailyView() {
     if (realPct < 100) confettiShownDates.current.delete(dateStr)
   }, [pct, allCount, doneCount, dateStr])
 
-  const incompletePast = getIncompletePastDays(todayMonday);
-  const thisWeekTabs = WEEK_DAYS
-    .map(dow => getDateForDow(dow, todayMonday));
-
-  const pastWeeksTabs = []
-  for (let w = 1; w <= 4; w++) {
-    const prevMonday = new Date(todayMonday)
-    prevMonday.setDate(todayMonday.getDate() - 7 * w)
-    WEEK_DAYS.forEach(dow => pastWeeksTabs.push(getDateForDow(dow, prevMonday)))
-  }
-  const allTabs = [...pastWeeksTabs.filter(d => dayHasPending(d)), ...thisWeekTabs].sort((a, b) => a - b);
-
   function renderTask(task, q, qKey) {
     const subject = task.subjectKey ? SUBJECTS[task.subjectKey] : null
 
@@ -557,7 +553,7 @@ export default function DailyView() {
       <div key={task.id} style={{ marginBottom: 3 }}>
         <div
           style={{
-            display: 'flex', alignItems: 'center', gap: 8,
+            display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
             background: 'rgba(255,255,255,0.75)', borderRadius: 'var(--r)',
             padding: '7px 10px',
           }}
@@ -602,6 +598,7 @@ export default function DailyView() {
             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--t-caption)', color: q.text, opacity: 0.5, padding: '0 2px' }}
             title="Mover para outro quadrante"
           >↕</button>
+          {renderTagEditor(task, { flexBasis: 'calc(100% - 24px)', marginLeft: 24 })}
         </div>
 
         {editingId === task.id && (
@@ -645,46 +642,14 @@ export default function DailyView() {
           animationDelay: `${p.delay}s`,
         }} />
       ))}
-      {/* Day tabs */}
-      <div className="day-tabs">
-        {allTabs.filter(d => d.toDateString() === today.toDateString() || d.toDateString() === selectedDate.toDateString() || dayHasPending(d)).map(date => {
-          const dow             = date.getDay()
-          const isT             = date.toDateString() === today.toDateString()
-          const tabPct          = getCompletionPct(date)
-          const hasPendingExtra = hasPendingExtrasForDate(date)
-          const isPast          = date < today && !isT
-          const allDone         = tabPct === 100 && !hasPendingExtra
-          return (
-            <button
-              key={date.toDateString()}
-              className={`day-tab ${dateStr === date.toDateString() ? 'active' : ''}`}
-              onClick={() => setSelectedDate(new Date(date))}
-            >
-              <span className="day-tab-name" style={{ color: isT ? 'var(--rose-400)' : isPast ? '#ef4444' : '' }}>
-                {DAY_NAMES[dow]}
-              </span>
-              <span className="day-tab-num">{date.getDate()}</span>
-              {allDone
-                ? <span className="day-tab-dot" style={{ background: '#16a34a' }} />
-                : tabPct > 0 || hasPendingExtra
-                  ? <span className="day-tab-dot" style={{ background: isPast ? '#ef4444' : 'var(--rose-300)' }} />
-                  : null}
-            </button>
-          )
-        })}
-      </div>
-
       {/* Header */}
       <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 22 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-            <h1 style={{ marginBottom: 0 }}>{DAY_FULL[selectedDate.getDay()]}</h1>
-            <span style={{ fontSize: '15px', color: 'var(--gray-400)', fontWeight: 600 }}>
-              {selectedDate.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' })}
-            </span>
-          </div>
-          <p className="subtitle" style={{ fontSize: '14px', marginTop: 6 }}>
-            {allCount === 0 ? 'Sem tarefas para este dia!' : <><b style={{ color: 'var(--accent-500)', fontWeight: 700 }}>{doneCount} de {allCount}</b> feitas{pendingMins > 0 ? ` · ~${pendingMins} min por fazer` : ''}</>}
+          <h1 className="daily-page-title">Hoje</h1>
+          <p className="subtitle" style={{ marginTop: 5 }}>
+            {selectedDate.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}
+            {' · '}
+            {allCount === 0 ? 'Tudo livre por agora' : <><b style={{ color: 'var(--accent-500)', fontWeight: 700 }}>{doneCount}/{allCount}</b> feitas{pendingMins > 0 ? ` · ~${pendingMins} min por fazer` : ''}</>}
           </p>
         </div>
         {allCount > 0 && (
@@ -705,12 +670,32 @@ export default function DailyView() {
         )}
       </div>
 
-      {isToday && <PendingReviews />}
+      <PendingReviews settings={settings} />
 
       {/* Progress — hairline sutil */}
       {allCount > 0 && (
         <div className="progress-bar-wrap" style={{ height: 4, marginBottom: 24 }}>
           <div className="progress-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+
+      {availableTags.length > 0 && (
+        <div aria-label="Filtrar tarefas por etiqueta" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+          <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-400)', marginRight: 2 }}>Etiquetas</span>
+          <button type="button" aria-pressed={!activeTaskTag} onClick={() => setActiveTaskTag('')}
+            style={{ border: `1px solid ${!activeTaskTag ? 'var(--accent-400)' : 'var(--gray-200)'}`, borderRadius: 999, padding: '4px 9px', background: !activeTaskTag ? 'var(--accent-50)' : 'var(--white)', color: 'var(--gray-600)', font: 'inherit', fontSize: 'var(--t-caption)', cursor: 'pointer' }}>
+            Todas
+          </button>
+          {availableTags.map(tag => {
+            const count = pendingTasks.filter(task => tagsForTask(task).includes(tag)).length
+            const active = activeTaskTag === tag
+            return (
+              <button key={tag} type="button" aria-pressed={active} onClick={() => toggleTaskTagFilter(tag)}
+                style={{ border: `1px solid ${active ? 'var(--accent-400)' : 'var(--gray-200)'}`, borderRadius: 999, padding: '4px 9px', background: active ? 'var(--accent-50)' : 'var(--white)', color: 'var(--gray-600)', font: 'inherit', fontSize: 'var(--t-caption)', cursor: 'pointer' }}>
+                {tag} <span style={{ color: 'var(--gray-400)' }}>{count}</span>
+              </button>
+            )
+          })}
         </div>
       )}
 
@@ -828,8 +813,8 @@ export default function DailyView() {
           return allGroups.map(({ subjectKey, tasks, isScheduled }) => {
             const subject      = SUBJECTS[subjectKey]
             if (!subject) return null
-            const visibleTasks = tasks.filter(t => !done[t.id])
-            const extraForSub  = subjectLinkedExtras.filter(t => t.subjectKey === subjectKey && !done[t.id])
+            const visibleTasks = tasks.filter(t => !done[t.id] && matchesActiveTag(t))
+            const extraForSub  = subjectLinkedExtras.filter(t => t.subjectKey === subjectKey && !done[t.id] && matchesActiveTag(t))
             if (visibleTasks.length === 0 && extraForSub.length === 0) return null
             const doneSub = tasks.filter(t => done[t.id]).length
             return (
@@ -841,7 +826,7 @@ export default function DailyView() {
                 </div>
                 <div className="task-list">
                   {visibleTasks.map(task => (
-                    <div key={task.id} className="task-item">
+                    <div key={task.id} className="task-item" style={{ flexWrap: 'wrap' }}>
                       <div className="task-checkbox" style={{ cursor: 'pointer' }} onClick={() => check(task.id)}><Check size={13} color="#fff" strokeWidth={3} /></div>
                       <span className="task-label">{task.label}</span>
                       {task.mins && <span className="task-mins">{task.mins} min</span>}
@@ -858,10 +843,11 @@ export default function DailyView() {
                           <X size={12} />
                         </button>
                       </div>
+                      {renderTagEditor(task, { flexBasis: 'calc(100% - 27px)', marginLeft: 27 })}
                     </div>
                   ))}
                   {extraForSub.map(task => (
-                    <div key={task.id} className="task-item">
+                    <div key={task.id} className="task-item" style={{ flexWrap: 'wrap' }}>
                       <div className="task-checkbox" style={{ cursor: 'pointer' }} onClick={() => check(task.id)}><Check size={13} color="#fff" strokeWidth={3} /></div>
                       <span className="task-label">{task.label}</span>
                       {task.mins && <span className="task-mins">{task.mins} min</span>}
@@ -874,6 +860,7 @@ export default function DailyView() {
                           <X size={12} />
                         </button>
                       </div>
+                      {renderTagEditor(task, { flexBasis: 'calc(100% - 27px)', marginLeft: 27 })}
                     </div>
                   ))}
                 </div>
@@ -896,10 +883,10 @@ export default function DailyView() {
           Tarefas extra
         </p>
 
-        {!showMatrix && trueExtraTasks.filter(t => !done[t.id]).length > 0 && (
+        {!showMatrix && trueExtraTasks.filter(t => !done[t.id] && matchesActiveTag(t)).length > 0 && (
           <div key={`today-extra-${dateStr}-${widgetSyncVersion}`}>
           <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {trueExtraTasks.filter(t => !done[t.id]).map((task, i) => (
+            {trueExtraTasks.filter(t => !done[t.id] && matchesActiveTag(t)).map((task, i) => (
               <div
                 key={task.id}
                 draggable
@@ -907,7 +894,7 @@ export default function DailyView() {
                 onDragOver={(e) => onExtraDragOver(e, i)}
                 onDragEnd={onExtraDragEnd}
                 className="task-item"
-                style={{ cursor: 'grab', opacity: dragIdx === i ? 0.4 : 1 }}
+                style={{ cursor: 'grab', opacity: dragIdx === i ? 0.4 : 1, flexWrap: 'wrap' }}
               >
                 <div className="task-checkbox" style={{ border: '1.5px solid var(--gray-300)', cursor: 'pointer' }} onClick={() => check(task.id)}>
                   <Check size={13} color="transparent" strokeWidth={3} />
@@ -925,6 +912,7 @@ export default function DailyView() {
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--gray-300)', padding: '0 2px', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                   <X size={12} />
                 </button>
+                {renderTagEditor(task, { flexBasis: 'calc(100% - 25px)', marginLeft: 25 })}
               </div>
             ))}
           </div>
@@ -932,10 +920,10 @@ export default function DailyView() {
         )}
 
         {/* Add form */}
-        <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+        <div className="extra-input-row">
           <input
             type="text"
-            placeholder="Nova tarefa extra..."
+            placeholder="Nova tarefa..."
             value={newTask}
             onChange={e => setNewTask(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && addExtra()}
@@ -945,63 +933,70 @@ export default function DailyView() {
             <Plus size={14} />
           </button>
         </div>
+        {addedTask && <p className="task-added-notice">Adicionada à lista</p>}
 
-        {/* Emoji quick picks from subjects */}
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-          <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-400)', letterSpacing: 0.4, flexShrink: 0 }}>emoji</span>
-          {[...new Map(Object.values(SUBJECTS).filter(s => s.emoji).map(s => [s.emoji, s])).values()].map(s => (
-            <button key={s.emoji} onClick={() => setNewTaskEmoji(prev => prev === s.emoji ? '' : s.emoji)} title={s.name}
-              style={{ padding: '3px 7px', border: `1.5px solid ${newTaskEmoji === s.emoji ? '#f43f5e' : 'var(--gray-200)'}`, borderRadius: 6, background: newTaskEmoji === s.emoji ? '#fff1f2' : 'transparent', cursor: 'pointer', fontSize: 'var(--t-body)', lineHeight: 1 }}>
-              {s.emoji}
-            </button>
-          ))}
-          <input
-            type="text" placeholder="✏️" value={newTaskEmoji}
-            onChange={e => setNewTaskEmoji(e.target.value)} maxLength={2}
-            style={{ width: 34, textAlign: 'center', fontSize: 'var(--t-body)', fontFamily: 'inherit', border: '1.5px solid var(--gray-200)', borderRadius: 6, padding: '3px 4px', background: 'var(--white)', color: 'var(--gray-900)', outline: 'none' }}
-          />
-        </div>
+        <button
+          className="extra-options-toggle"
+          onClick={() => { setShowExtraOptions(value => !value); setShowUrgency(false) }}
+          aria-expanded={showExtraOptions}
+        >
+          <Settings2 size={13} />
+          {showExtraOptions ? 'Ocultar opções' : 'Mais opções'}
+        </button>
 
-        {/* Urgência — toggle que abre uma janela com as opções */}
-        <div style={{ marginBottom: 6, position: 'relative', display: 'inline-block' }}>
-          <button onClick={() => setShowUrgency(v => !v)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', border: '1.5px solid var(--gray-200)', borderRadius: 50, background: 'var(--white)', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, fontSize: 'var(--t-caption)', color: 'var(--gray-600)' }}>
-            Urgência {showUrgency ? '▴' : '▾'}
-          </button>
-          {showUrgency && (
-            <>
-              <div onClick={() => setShowUrgency(false)} style={{ position: 'fixed', inset: 0, zIndex: 50 }} />
-              <div style={{ position: 'absolute', top: '100%', left: 0, marginTop: 6, zIndex: 51, background: 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', boxShadow: '0 10px 30px rgba(0,0,0,0.14)', padding: 6, display: 'flex', flexDirection: 'column', gap: 3, minWidth: 210 }}>
-                {Object.entries(QUADRANTS).map(([id, q]) => (
-                  <button key={id} onClick={() => { setNewTaskQuadrant(id); setShowUrgency(false) }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: `1.5px solid ${newTaskQuadrant === id ? q.border : 'transparent'}`, borderRadius: 'var(--r)', background: newTaskQuadrant === id ? q.color : 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 'var(--t-body)', color: newTaskQuadrant === id ? q.text : 'var(--gray-700)', textAlign: 'left', whiteSpace: 'nowrap' }}>
-                    {q.emoji} {q.label}
-                  </button>
-                ))}
+        {showExtraOptions && (
+          <div className="extra-options-panel">
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 'var(--t-caption)', fontWeight: 650, color: 'var(--gray-400)', flexShrink: 0 }}>Ícone</span>
+              {[...new Map(Object.values(SUBJECTS).filter(s => s.emoji).map(s => [s.emoji, s])).values()].map(s => (
+                <button key={s.emoji} onClick={() => setNewTaskEmoji(prev => prev === s.emoji ? '' : s.emoji)} title={s.name}
+                  style={{ padding: '3px 7px', border: `1px solid ${newTaskEmoji === s.emoji ? 'var(--accent-400)' : 'var(--gray-200)'}`, borderRadius: 6, background: newTaskEmoji === s.emoji ? 'var(--accent-50)' : 'transparent', cursor: 'pointer', fontSize: 'var(--t-body)', lineHeight: 1 }}>
+                  {s.emoji}
+                </button>
+              ))}
+              <input
+                type="text" placeholder="✏️" value={newTaskEmoji}
+                onChange={e => setNewTaskEmoji(e.target.value)} maxLength={2}
+                style={{ width: 34, textAlign: 'center', fontSize: 'var(--t-body)', fontFamily: 'inherit', border: '1px solid var(--gray-200)', borderRadius: 6, padding: '3px 4px', background: 'var(--white)', color: 'var(--gray-900)', outline: 'none' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative' }}>
+                <button onClick={() => setShowUrgency(value => !value)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', border: '1px solid var(--gray-200)', borderRadius: 7, background: 'var(--white)', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 'var(--t-caption)', color: 'var(--gray-600)' }}>
+                  Urgência {showUrgency ? '▴' : '▾'}
+                </button>
+                {showUrgency && (
+                  <>
+                    <div onClick={() => setShowUrgency(false)} style={{ position: 'fixed', inset: 0, zIndex: 50 }} />
+                    <div style={{ position: 'absolute', top: '100%', left: 0, marginTop: 6, zIndex: 51, background: 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', boxShadow: '0 10px 30px rgba(0,0,0,0.14)', padding: 6, display: 'flex', flexDirection: 'column', gap: 3, minWidth: 210 }}>
+                      {Object.entries(QUADRANTS).map(([id, q]) => (
+                        <button key={id} onClick={() => { setNewTaskQuadrant(id); setShowUrgency(false) }}
+                          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: `1.5px solid ${newTaskQuadrant === id ? q.border : 'transparent'}`, borderRadius: 'var(--r)', background: newTaskQuadrant === id ? q.color : 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, fontSize: 'var(--t-body)', color: newTaskQuadrant === id ? q.text : 'var(--gray-700)', textAlign: 'left', whiteSpace: 'nowrap' }}>
+                          {q.emoji} {q.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
-            </>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <input
-            type="number" min={5} max={480} placeholder="⏱ min"
-            value={newTaskMins} onChange={e => setNewTaskMins(e.target.value)}
-            style={{ width: 80, fontFamily: 'inherit', fontSize: 'var(--t-caption)', border: '1.5px solid var(--gray-200)', borderRadius: 'var(--r)', padding: '5px 8px', background: 'var(--white)', color: 'var(--gray-900)', outline: 'none' }}
-          />
-          <select value={newTaskRecurrence} onChange={e => setNewTaskRecurrence(e.target.value)}
-            style={{ fontFamily: 'inherit', fontSize: 'var(--t-caption)', border: '1.5px solid var(--gray-200)', borderRadius: 'var(--r)', padding: '5px 8px', background: 'var(--white)', color: 'var(--gray-700)', cursor: 'pointer', outline: 'none' }}>
-            <option value="none">Sem recorrência</option>
-            <option value="daily">🔁 Diária</option>
-            <option value="weekly">📅 Semanal</option>
-          </select>
-          {addedTask && <span style={{ fontSize: 'var(--t-caption)', color: 'var(--green-500)', fontWeight: 700 }}>✓ adicionada!</span>}
-        </div>
+              <input
+                type="number" min={5} max={480} placeholder="Minutos"
+                value={newTaskMins} onChange={e => setNewTaskMins(e.target.value)}
+                style={{ width: 90, fontFamily: 'inherit', fontSize: 'var(--t-caption)', border: '1px solid var(--gray-200)', borderRadius: 7, padding: '6px 8px', background: 'var(--white)', color: 'var(--gray-900)', outline: 'none' }}
+              />
+              <select value={newTaskRecurrence} onChange={e => setNewTaskRecurrence(e.target.value)}
+                style={{ fontFamily: 'inherit', fontSize: 'var(--t-caption)', border: '1px solid var(--gray-200)', borderRadius: 7, padding: '6px 8px', background: 'var(--white)', color: 'var(--gray-700)', cursor: 'pointer', outline: 'none' }}>
+                <option value="none">Sem recorrência</option>
+                <option value="daily">Diária</option>
+                <option value="weekly">Semanal</option>
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div style={{ marginTop: 32, borderTop: '1px solid var(--gray-100)', paddingTop: 32 }}>
-        <CalendarView />
-      </div>
     </div>
   )
 }

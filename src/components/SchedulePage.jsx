@@ -1,10 +1,11 @@
 import { personalEnergy } from '../lib/bestHours'
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { ChevronLeft, ChevronRight, Zap, Plus, X, Check, Settings2, Pencil, Trash2 } from 'lucide-react'
-import { syncAllCalendars } from '../utils/gcalSync'
+import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, Zap, Plus, X, Check, Settings2, Pencil, Trash2 } from 'lucide-react'
 import { getTasksForDay } from '../data/schedule'
 import { MONTHS, DAY_NAMES_FULL as DAY_FULL, DAY_NAMES_SHORT as DAY_SHORT } from '../constants'
 import { getMondayOfWeek as getMondayOf } from '../utils/dates'
+import { BestHoursTip } from './BestHours'
+import { getSubjectLabelsFromStorage } from '../utils/subjectLabels'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const HOUR_H       = 64
@@ -25,7 +26,7 @@ const BLOCK_TYPES_LIST = [
 // bg/border use CSS color-mix so they adapt to light/dark mode automatically
 const STYLES = {
   class:     { color:'#0891b2', bg:'color-mix(in srgb, #0891b2 12%, var(--white))', border:'color-mix(in srgb, #0891b2 30%, var(--white))' },
-  study:     { color:'#db2777', bg:'color-mix(in srgb, #db2777 10%, var(--white))', border:'color-mix(in srgb, #db2777 28%, var(--white))' },
+  study:     { color:'var(--accent-500)', bg:'color-mix(in srgb, var(--accent-500) 10%, var(--white))', border:'color-mix(in srgb, var(--accent-500) 28%, var(--white))' },
   break:     { color:'#16a34a', bg:'color-mix(in srgb, #16a34a 10%, var(--white))', border:'color-mix(in srgb, #16a34a 28%, var(--white))' },
   household: { color:'#d97706', bg:'color-mix(in srgb, #d97706 10%, var(--white))', border:'color-mix(in srgb, #d97706 28%, var(--white))' },
   event:     { color:'#7c3aed', bg:'color-mix(in srgb, #7c3aed 10%, var(--white))', border:'color-mix(in srgb, #7c3aed 28%, var(--white))' },
@@ -80,6 +81,11 @@ const loadDone         = ds     => {
 const loadExtra        = ()      => ls.get('extra-tasks', [])
 const loadDailyTargets = ()      => ls.get('daily-study-targets', {})
 const saveDailyTargets = t       => ls.set('daily-study-targets', t)
+function parseScheduleBlockKey(key) {
+  const match = /^(\d{4}-\d{2}-\d{2})::(.+)$/.exec(key || '')
+  if (!match) return null
+  try { return { date: match[1], id: decodeURIComponent(match[2]) } } catch { return null }
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 let _uid = Date.now()
@@ -348,29 +354,46 @@ function autoScheduleDay(dateStr, settings, household, dailyTargets={}) {
   return newBlocks
 }
 
-// ─── AI scheduling ────────────────────────────────────────────────────────────
-async function callGroq(apiKey, system, user) {
-  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),30000)
-  try {
-    const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{
-      method:'POST', signal:ctrl.signal,
-      headers:{'Authorization':`Bearer ${apiKey}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model:'llama-3.3-70b-versatile',max_tokens:2048,messages:[{role:'system',content:system},{role:'user',content:user}]})
-    })
-    if(!res.ok) throw new Error(`API ${res.status}`)
-    const d=await res.json(); return d.choices?.[0]?.message?.content||''
-  } catch(e) {
-    if(e.name==='AbortError') throw new Error('Pedido à IA expirou (30s)')
-    throw e
-  } finally { clearTimeout(timer) }
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // STYLES
 // ══════════════════════════════════════════════════════════════════════════════
 const css = `
 .sched-root { --radius: 10px; }
 .sched-root * { box-sizing: border-box; margin: 0; padding: 0; }
+.schedule-header, .schedule-actions { display: flex; align-items: center; flex-wrap: wrap; }
+.schedule-header { gap: 10px; margin-bottom: 14px; }
+.schedule-actions { margin-left: auto; gap: 6px; }
+.schedule-summary {
+  display: flex; align-items: center; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 8px 0;
+  border-top: 1px solid var(--gray-100); border-bottom: 1px solid var(--gray-100);
+}
+.schedule-summary-item {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 0 14px; border-right: 1px solid var(--gray-100);
+}
+.schedule-summary-item:first-child { padding-left: 0; }
+.schedule-summary-item:last-child { border-right: 0; }
+.schedule-summary-item strong { color: var(--gray-800); font-size: 0.9rem; font-weight: 650; }
+.schedule-summary-item span { color: var(--gray-400); font-size: var(--t-caption); }
+.gcal-panel {
+  margin-bottom: 14px; padding: 14px 16px;
+  background: var(--white); border: 1px solid var(--gray-100);
+  border-radius: var(--r); box-shadow: var(--shadow);
+}
+.gcal-panel-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.gcal-calendar-row {
+  display: flex; align-items: center; gap: 10px; min-height: 38px;
+  padding: 6px 8px; border-top: 1px solid var(--gray-100);
+}
+.gcal-calendar-row strong { flex: 1; color: var(--gray-700); font-size: var(--t-caption); font-weight: 600; }
+.gcal-calendar-row span { color: var(--gray-400); font-size: var(--t-caption); }
+.gcal-add-row { display: grid; grid-template-columns: minmax(130px, 0.7fr) minmax(220px, 1.4fr) auto; gap: 8px; margin-top: 10px; }
+.schedule-day-layout { display: grid; gap: 16px; align-items: start; }
+@media (max-width: 860px) {
+  .schedule-day-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .gcal-add-row { grid-template-columns: 1fr !important; }
+}
 .sched-btn {
   font-family: inherit;
   font-size: 0.78rem;
@@ -495,7 +518,7 @@ function ClassTimeForm({ initial, subjects, onSave, onCancel }) {
       </p>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
         {[
-          ['Cadeira', <select className="sched-input" value={form.subjectKey} onChange={e=>set('subjectKey',e.target.value)}>
+          [getSubjectLabelsFromStorage(), <select className="sched-input" value={form.subjectKey} onChange={e=>set('subjectKey',e.target.value)}>
             <option value="">— Selecionar —</option>
             {subjects.map(s=><option key={s.key} value={s.key}>{s.emoji} {s.name}</option>)}
           </select>],
@@ -579,7 +602,7 @@ function BlockForm({ initial, subjects, household, onSave, onCancel }) {
         <label className="sched-label">Início<input type="time" className="sched-input" value={form.startTime} onChange={e=>set('startTime',e.target.value)}/></label>
         <label className="sched-label">Fim<input type="time" className="sched-input" value={form.endTime} onChange={e=>set('endTime',e.target.value)}/></label>
         {form.type==='study'&&(
-          <label className="sched-label" style={{gridColumn:'1/-1'}}>Cadeira
+          <label className="sched-label" style={{gridColumn:'1/-1'}}>{getSubjectLabelsFromStorage()}
             <select className="sched-input" value={form.subjectKey||''} onChange={e=>set('subjectKey',e.target.value)}>
               <option value="">— Selecionar —</option>
               {subjects.map(s=><option key={s.key} value={s.key}>{s.emoji} {s.name}</option>)}
@@ -626,14 +649,14 @@ function FocusOverlay({ block, currentMins, onClose, onStartPomodoro }) {
           {block.emoji&&<div style={{fontSize:'3rem',marginBottom:10}}>{block.emoji}</div>}
           <h2 style={{fontFamily:'inherit',fontSize:'1.6rem',fontWeight:800,color:'var(--gray-900)',letterSpacing:'-0.04em'}}>{block.title}</h2>
           <p style={{fontSize:'var(--t-caption)',color:'var(--gray-400)',marginTop:6}}>{block.startTime} – {block.endTime} · {fmtDur(dur)}</p>
-          <div style={{display:'inline-flex',alignItems:'center',gap:6,background:isPast?'var(--green-50)':isActive?'#fdf2f7':'var(--amber-50)',color:isPast?'#16a34a':isActive?'#db2777':'#d97706',border:`1px solid ${isPast?'#86efac':isActive?'#f9a8d4':'#fde68a'}`,borderRadius:50,padding:'5px 14px',marginTop:12,fontSize:'var(--t-caption)',fontWeight:500}}>
+          <div style={{display:'inline-flex',alignItems:'center',gap:6,background:isPast?'var(--green-50)':isActive?'var(--accent-50)':'var(--amber-50)',color:isPast?'#16a34a':isActive?'var(--accent-500)':'#d97706',border:`1px solid ${isPast?'#86efac':isActive?'var(--accent-200)':'#fde68a'}`,borderRadius:50,padding:'5px 14px',marginTop:12,fontSize:'var(--t-caption)',fontWeight:500}}>
             {isPast?'✓':isActive?'▶':'⏰'} {label}
           </div>
         </div>
         <label className="sched-label" style={{marginBottom:6}}>Notas</label>
         <textarea value={notes} onChange={e=>saveNotes(e.target.value)} placeholder="Escreve notas sobre este bloco..." style={{width:'100%',border:'1.5px solid #e0e0e0',borderRadius:'var(--r)',padding:'10px 12px',fontSize:'var(--t-body)',fontFamily:'inherit',color:'var(--gray-900)',background:'var(--white)',resize:'vertical',minHeight:100,outline:'none'}}/>
         <div style={{display:'flex',gap:8,marginTop:18,justifyContent:'center'}}>
-          <Btn onClick={onStartPomodoro} solid color="#db2777" bg="#fdf2f7">🍅 Iniciar Pomodoro</Btn>
+          <Btn onClick={onStartPomodoro} solid color="var(--accent-500)" bg="var(--accent-50)">🍅 Iniciar Pomodoro</Btn>
           <Btn onClick={onClose} bg="#f2f2f2" color="#666">Fechar</Btn>
         </div>
       </div>
@@ -647,6 +670,17 @@ function FocusOverlay({ block, currentMins, onClose, onStartPomodoro }) {
 export default function SchedulePage({ settings, setSettings, onNavigate, onStartPomodoro }) {
   const today = new Date(); today.setHours(0,0,0,0)
   const [gcalRev, setGcalRev]             = useState(0)
+  const [gcalPanelOpen, setGcalPanelOpen] = useState(false)
+  const [googleConnection, setGoogleConnection] = useState({ connected: false, email: '' })
+  const [googleCalendars, setGoogleCalendars] = useState([])
+  const [selectedCalendarId, setSelectedCalendarId] = useState(() => {
+    try { return localStorage.getItem('gcal-selected-calendar') || '' } catch { return '' }
+  })
+  const [googleClientId, setGoogleClientId] = useState('')
+  const [googleClientSecret, setGoogleClientSecret] = useState('')
+  const [gcalSyncing, setGcalSyncing]     = useState(false)
+  const [gcalSyncErrors, setGcalSyncErrors] = useState([])
+  const [gcalLastSync, setGcalLastSync] = useState('')
   const [selDate, setSelDate]             = useState(today)
   const dateStr                           = toDateStr(selDate)
   const [blocks, setBlocksRaw]            = useState([])
@@ -655,10 +689,6 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
   const [doneBlocks, setDoneBlocksRaw]    = useState(()=>loadDoneBlocks(dateStr))
   const [currentMins, setCurrentMins]     = useState(()=>{ const n=new Date(); return n.getHours()*60+n.getMinutes() })
   const [weekView, setWeekView]           = useState(false)
-  const [aiLoading, setAiLoading]         = useState(false)
-  const [aiError, setAiError]             = useState(null)
-  const [summary, setSummary]             = useState(()=>{ try{return localStorage.getItem(`schedule-summary-${toDateStr(today)}`)||''}catch{return''} })
-  const [summaryLoading, setSummaryLoading] = useState(false)
   const [focusBlock, setFocusBlock]       = useState(null)
   const [draggingId, setDraggingId]       = useState(null)
   const [dragBlocks, setDragBlocks]       = useState(null)
@@ -683,6 +713,123 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
   const dragState  = useRef(null)
   const resizeState= useRef(null)
   const notified   = useRef(new Set())
+
+  const syncGoogleCalendar = useCallback(async calendarId => {
+    if (!calendarId) return
+    const api = window.electronAPI
+    if (!api?.syncGoogleCalendar) {
+      setGcalSyncErrors([{ label: 'Google Calendar', message: 'A sincronização bidirecional está disponível na app de desktop.' }])
+      return
+    }
+
+    setGcalSyncing(true)
+    setGcalSyncErrors([])
+    try {
+      const todayDate = toDateStr(new Date())
+      const latestDate = new Date(`${todayDate}T12:00:00`)
+      latestDate.setDate(latestDate.getDate() + 366)
+      const latestDateStr = toDateStr(latestDate)
+      const localBlocks = []
+      const knownDates = []
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index)
+        const match = /^schedule-blocks-(\d{4}-\d{2}-\d{2})$/.exec(key || '')
+        if (!match || match[1] < todayDate || match[1] > latestDateStr) continue
+        const date = match[1]
+        knownDates.push(date)
+        loadBlocks(date).forEach(block => {
+          if (!block.id || block.locked || !block.startTime || !block.endTime) return
+          localBlocks.push({
+            blockKey: `${date}::${encodeURIComponent(String(block.id))}`,
+            date,
+            block,
+          })
+        })
+      }
+
+      const result = await api.syncGoogleCalendar({
+        calendarId,
+        localBlocks,
+        knownDates,
+        syncState: ls.get('gcal-sync-state', {})[calendarId] || {},
+      })
+
+      const changedDates = new Map()
+      const getMutableBlocks = date => {
+        if (!changedDates.has(date)) changedDates.set(date, loadBlocks(date))
+        return changedDates.get(date)
+      }
+      result.deletedBlockKeys.forEach(key => {
+        const parsed = parseScheduleBlockKey(key)
+        if (!parsed) return
+        const blocksForDate = getMutableBlocks(parsed.date)
+        changedDates.set(parsed.date, blocksForDate.filter(block => String(block.id) !== parsed.id))
+      })
+      result.pulls.forEach(({ blockKey, newBlockKey, snapshot }) => {
+        const source = parseScheduleBlockKey(blockKey)
+        const target = parseScheduleBlockKey(newBlockKey || blockKey)
+        if (!source || !target) return
+        const sourceBlocks = getMutableBlocks(source.date)
+        const block = sourceBlocks.find(item => String(item.id) === source.id)
+        if (!block) return
+        if (source.date !== target.date) {
+          changedDates.set(source.date, sourceBlocks.filter(item => String(item.id) !== source.id))
+        }
+        const targetBlocks = getMutableBlocks(target.date)
+        const updatedBlock = {
+          ...block,
+          title: snapshot.title,
+          notes: snapshot.description,
+          startTime: snapshot.startTime,
+          endTime: snapshot.endTime,
+          startMins: toMins(snapshot.startTime),
+          endMins: toMins(snapshot.endTime),
+        }
+        const existingIndex = targetBlocks.findIndex(item => String(item.id) === target.id)
+        if (existingIndex >= 0) targetBlocks[existingIndex] = updatedBlock
+        else targetBlocks.push(updatedBlock)
+      })
+      result.imports.forEach(item => {
+        const blocksForDate = getMutableBlocks(item.date)
+        if (blocksForDate.some(block => String(block.id) === item.id)) return
+        blocksForDate.push({
+          id: item.id,
+          type: 'manual',
+          title: item.title,
+          notes: item.description,
+          emoji: '📅',
+          subjectKey: null,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          startMins: toMins(item.startTime),
+          endMins: toMins(item.endTime),
+          color: STYLES.manual.color,
+          bg: STYLES.manual.bg,
+          border: STYLES.manual.border,
+          locked: false,
+        })
+      })
+      changedDates.forEach((blocksForDate, date) => saveBlocks(date, blocksForDate))
+      ls.set('gcal-events', result.externalEvents)
+      setGcalSyncErrors((result.errors || []).map(message => ({
+        label: result.calendarLabel || 'Google Calendar',
+        message,
+      })))
+      setGcalRev(value => value + 1)
+      setGcalLastSync(new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }))
+      ls.set('gcal-sync-state', {
+        ...ls.get('gcal-sync-state', {}),
+        [calendarId]: result.state,
+      })
+    } catch (error) {
+      setGcalSyncErrors([{
+        label: 'Google Calendar',
+        message: error instanceof Error ? error.message : 'Não foi possível sincronizar o calendário.',
+      }])
+    } finally {
+      setGcalSyncing(false)
+    }
+  }, [])
 
   const wakeMin  = toMins(settings?.wakeTime  || '08:00')
   const sleepMin = toMins(settings?.sleepTime || '23:00')
@@ -716,10 +863,9 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
   useEffect(() => {
     setBlocksRaw(loadBlocks(dateStr))
     setDoneBlocksRaw(loadDoneBlocks(dateStr))
-    setAiError(null); setDragBlocks(null); setDraggingId(null)
+    setDragBlocks(null); setDraggingId(null)
     setFillPromptDismissed(false)
     history.current=[]; redoStack.current=[]; setCanUndo(false); setCanRedo(false)
-    try { setSummary(localStorage.getItem(`schedule-summary-${dateStr}`)||'') } catch { setSummary('') }
     notified.current=new Set()
   }, [dateStr])
 
@@ -729,14 +875,92 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
     return ()=>clearInterval(id)
   }, [])
 
-  // Auto-sync Google Calendar on mount so deleted events are removed
-  useEffect(() => {
+  const connectGoogleAccount = async (reuseCredentials = false) => {
+    const api = window.electronAPI
+    if (!api?.connectGoogleCalendar) {
+      setGcalSyncErrors([{ label: 'Google Calendar', message: 'A sincronização bidirecional está disponível na app de desktop.' }])
+      return
+    }
+    if (!reuseCredentials && !googleClientId.trim()) {
+      setGcalSyncErrors([{ label: 'Google Calendar', message: 'Introduz primeiro o Client ID do OAuth Desktop.' }])
+      return
+    }
+
+    setGcalSyncing(true)
+    setGcalSyncErrors([])
     try {
-      const cfg = JSON.parse(localStorage.getItem('gcal-config') || '{"urls":[]}')
-      if (!cfg.urls?.length) return
-      syncAllCalendars(cfg.urls).then(() => setGcalRev(v => v + 1)).catch(() => {})
-    } catch {}
-  }, [])
+      const connection = await api.connectGoogleCalendar(reuseCredentials
+        ? {}
+        : { clientId: googleClientId.trim(), clientSecret: googleClientSecret.trim() })
+      setGoogleConnection({ connected: true, email: connection.email || '' })
+      setGoogleCalendars(connection.calendars || [])
+      setGoogleClientId('')
+      setGoogleClientSecret('')
+    } catch (error) {
+      setGcalSyncErrors([{
+        label: 'Google Calendar',
+        message: error instanceof Error ? error.message : 'Não foi possível ligar a conta Google.',
+      }])
+    } finally {
+      setGcalSyncing(false)
+    }
+  }
+
+  const disconnectGoogleAccount = async () => {
+    try {
+      await window.electronAPI.disconnectGoogleCalendar()
+      setGoogleConnection({ connected: false, email: '' })
+      setGoogleCalendars([])
+      setSelectedCalendarId('')
+      localStorage.removeItem('gcal-selected-calendar')
+      ls.set('gcal-sync-state', {})
+      ls.set('gcal-events', [])
+      setGcalRev(value => value + 1)
+      setGcalSyncErrors([])
+    } catch (error) {
+      setGcalSyncErrors([{
+        label: 'Google Calendar',
+        message: error instanceof Error ? error.message : 'Não foi possível desligar a conta Google.',
+      }])
+    }
+  }
+
+  const selectGoogleCalendar = event => {
+    const calendarId = event.target.value
+    setSelectedCalendarId(calendarId)
+    localStorage.setItem('gcal-selected-calendar', calendarId)
+    if (calendarId) syncGoogleCalendar(calendarId)
+  }
+
+  useEffect(() => {
+    const api = window.electronAPI
+    if (!api?.getGoogleCalendarConnection) return
+    let active = true
+    const loadConnection = async () => {
+      try {
+        const connection = await api.getGoogleCalendarConnection()
+        if (!active) return
+        setGoogleConnection(connection)
+        if (!connection.connected) return
+        const calendars = await api.listGoogleCalendars()
+        if (!active) return
+        setGoogleCalendars(calendars)
+        if (selectedCalendarId && calendars.some(calendar => calendar.id === selectedCalendarId && !calendar.primary)) {
+          syncGoogleCalendar(selectedCalendarId)
+        } else if (selectedCalendarId) {
+          setSelectedCalendarId('')
+          localStorage.removeItem('gcal-selected-calendar')
+        }
+      } catch (error) {
+        if (active) setGcalSyncErrors([{
+          label: 'Google Calendar',
+          message: error instanceof Error ? error.message : 'Não foi possível carregar a ligação Google.',
+        }])
+      }
+    }
+    loadConnection()
+    return () => { active = false }
+  }, []) // eslint-disable-line
 
   // Notification permission
   useEffect(() => {
@@ -879,25 +1103,11 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
 
   // Auto-schedule
   const handleAutoSchedule = (fillOnly=false)=>{
-    setAiError(null)
     const kept = fillOnly ? blocks : blocks.filter(b=>b.locked&&b.type!=='class')
     const gen=autoScheduleDay(dateStr,settings,household,dailyTargets)
     const existing = fillOnly ? blocks.filter(b=>b.startMins!=null) : []
     const filtered = fillOnly ? gen.filter(g=>!existing.some(e=>g.startMins<e.endMins&&g.endMins>e.startMins)) : gen
     setBlocks([...kept,...filtered])
-  }
-
-  // AI summary
-  const handleAISummary = async()=>{
-    const key=localStorage.getItem('groq-key')||''
-    if(!key){setAiError('Configura a chave Groq nas definições.');return}
-    setSummaryLoading(true)
-    try{
-      const list=allBlocks.filter(b=>b.startMins!=null).map(b=>`${b.startTime}–${b.endTime}: ${b.emoji||''} ${b.title}`).join('\n')
-      const res=await callGroq(key,'És um assistente motivacional para estudantes. Responde em português de Portugal.',`Horário de hoje (${dateStr}):\n${list||'Dia sem blocos.'}\n\nEscreve um resumo motivacional de 2-3 frases.`)
-      setSummary(res); ls.set(`schedule-summary-${dateStr}`,res)
-    }catch(e){setAiError('Erro resumo: '+e.message)
-    }finally{setSummaryLoading(false)}
   }
 
   // CRUD
@@ -1084,21 +1294,23 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
     const iv=h.frequency==='daily'?1:h.frequency==='weekly'?7:h.frequency==='biweekly'?14:30
     return ds>=iv
   })
+  const showDaySidebar = unscheduledTasks.length > 0 || todaySubjects.length > 0 || houseDueToday.length > 0
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="sched-root" style={{padding:'24px 28px',maxWidth:1120,margin:'0 auto'}}>
+    <div className="sched-root" style={{padding:'16px 22px 28px',maxWidth:1320,margin:'0 auto'}}>
       <Styles/>
+      {selDate.toDateString() === today.toDateString() && <BestHoursTip />}
 
       {/* ─── Header ─── */}
-      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20,flexWrap:'wrap'}}>
+      <div className="schedule-header">
         {/* Date nav */}
         <div style={{display:'flex',alignItems:'center',gap:6}}>
-          <button onClick={prevDay} style={{background:'var(--white)',border:'1px solid var(--gray-200)',borderRadius:'var(--r)',width:34,height:34,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'var(--gray-500)'}}>
+          <button aria-label="Dia anterior" onClick={prevDay} style={{background:'transparent',border:'1px solid var(--gray-200)',borderRadius:'var(--r)',width:30,height:30,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'var(--gray-500)'}}>
             <ChevronLeft size={16}/>
           </button>
-          <div style={{textAlign:'center',minWidth:210}}>
-            <p style={{fontFamily:'inherit',fontWeight:800,fontSize:'1.2rem',color:'var(--gray-900)',letterSpacing:'-0.03em',lineHeight:1.2}}>
+          <div style={{textAlign:'left',minWidth:190}}>
+            <p style={{fontFamily:'inherit',fontWeight:650,fontSize:'1.12rem',color:'var(--gray-900)',letterSpacing:'-0.03em',lineHeight:1.2}}>
               {DAY_FULL[selDate.getDay()]}, {selDate.getDate()} de {MONTHS[selDate.getMonth()]}
             </p>
             {!isToday&&(
@@ -1107,48 +1319,145 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
               </p>
             )}
           </div>
-          <button onClick={nextDay} style={{background:'var(--white)',border:'1px solid var(--gray-200)',borderRadius:'var(--r)',width:34,height:34,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'var(--gray-500)'}}>
+          <button aria-label="Dia seguinte" onClick={nextDay} style={{background:'transparent',border:'1px solid var(--gray-200)',borderRadius:'var(--r)',width:30,height:30,display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',color:'var(--gray-500)'}}>
             <ChevronRight size={16}/>
           </button>
         </div>
 
-        <Btn onClick={()=>setWeekView(v=>!v)} bg={weekView?'#1a1a1a':'#f2f2f2'} color={weekView?'#1a1a1a':'#555'} solid={weekView}>
-          📅 {weekView?'Vista diária':'Vista semanal'}
+        <Btn onClick={()=>setWeekView(v=>!v)} bg="var(--gray-50)" color="var(--gray-600)">
+          <CalendarDays size={13}/> {weekView?'Dia':'Semana'}
         </Btn>
-        {!isToday&&<Btn onClick={goToday} bg="#f2f2f2" color="#555">Hoje</Btn>}
+        {!isToday&&<Btn onClick={goToday} bg="var(--gray-50)" color="var(--gray-600)">Hoje</Btn>}
 
-        <div style={{marginLeft:'auto',display:'flex',gap:7,flexWrap:'wrap',alignItems:'center'}}>
-          {canUndo&&<Btn onClick={()=>{const p=history.current.pop();if(!p)return;setBlocksRaw(cur=>{redoStack.current.push(cur);setCanRedo(true);return cur});setBlocksRaw(p);saveBlocks(dateStr,p);setCanUndo(history.current.length>0)}} bg="#f5f5f5" color="#666" title="Desfazer (Ctrl+Z)">↩ Desfazer</Btn>}
-          {canRedo&&<Btn onClick={()=>{const n=redoStack.current.pop();if(!n)return;history.current.push(n);setBlocksRaw(n);saveBlocks(dateStr,n);setCanUndo(true);setCanRedo(redoStack.current.length>0)}} bg="#f5f5f5" color="#666" title="Refazer (Ctrl+Y)">↪ Refazer</Btn>}
+        <div className="schedule-actions">
+          {canUndo&&<Btn onClick={()=>{const p=history.current.pop();if(!p)return;setBlocksRaw(cur=>{redoStack.current.push(cur);setCanRedo(true);return cur});setBlocksRaw(p);saveBlocks(dateStr,p);setCanUndo(history.current.length>0)}} bg="var(--gray-50)" color="var(--gray-600)" title="Desfazer (Ctrl+Z)">↩</Btn>}
+          {canRedo&&<Btn onClick={()=>{const n=redoStack.current.pop();if(!n)return;history.current.push(n);setBlocksRaw(n);saveBlocks(dateStr,n);setCanUndo(true);setCanRedo(redoStack.current.length>0)}} bg="var(--gray-50)" color="var(--gray-600)" title="Refazer (Ctrl+Y)">↪</Btn>}
 
-          <Btn onClick={()=>setShowClassEditor(true)} bg="#f5f3ff" color="#7c3aed"><Settings2 size={13}/> Aulas</Btn>
-          <Btn onClick={()=>setShowHouseModal(true)} bg="#fffbeb" color="#d97706">🏠 Domésticas</Btn>
-          <Btn onClick={()=>{setEditingBlock(null);setPrefilledTime(null);setShowBlockModal(true)}} bg="#f0fdf4" color="#16a34a"><Plus size={13}/> Bloco</Btn>
-          <Btn onClick={()=>handleAutoSchedule(false)} disabled={aiLoading} solid color="#db2777" bg="#fdf2f7">
-            <Zap size={13}/> Auto-agendar
+          <Btn onClick={()=>setShowClassEditor(true)} bg="var(--gray-50)" color="var(--gray-600)"><Settings2 size={13}/> Aulas</Btn>
+          <Btn onClick={()=>setShowHouseModal(true)} bg="var(--gray-50)" color="var(--gray-600)">Domésticas</Btn>
+          <Btn onClick={()=>setGcalPanelOpen(value=>!value)} bg="var(--gray-50)" color="var(--gray-600)" title="Configurar Google Calendar">
+            <CalendarDays size={13}/> Calendário{googleConnection.connected ? ' · Google' : ''}
+          </Btn>
+          <Btn onClick={()=>{setEditingBlock(null);setPrefilledTime(null);setShowBlockModal(true)}} bg="var(--gray-50)" color="var(--gray-600)"><Plus size={13}/> Bloco</Btn>
+          <Btn onClick={()=>handleAutoSchedule(false)} solid color="var(--accent-500)" bg="var(--accent-50)">
+            <Zap size={13}/> Agendar
           </Btn>
         </div>
       </div>
 
-      {/* ─── AI error ─── */}
-      {aiError&&(
-        <div style={{background:'var(--red-50)',border:'1px solid #fca5a5',borderRadius:'var(--r)',padding:'8px 14px',marginBottom:12,fontSize:'var(--t-caption)',color:'#dc2626',display:'flex',alignItems:'center',gap:8}}>
-          ⚠️ {aiError}
-          <button onClick={()=>setAiError(null)} style={{marginLeft:'auto',background:'none',border:'none',cursor:'pointer',color:'#dc2626',fontSize:'1rem'}}>✕</button>
-        </div>
+      {gcalPanelOpen&&(
+        <section className="gcal-panel" aria-label="Configuração do Google Calendar">
+          <div className="gcal-panel-header">
+            <CalendarDays size={15} color="#4285f4"/>
+            <strong style={{fontSize:'var(--t-body)',fontWeight:650,color:'var(--gray-800)',flex:1}}>Google Calendar</strong>
+            <button
+              className="sched-btn"
+              onClick={()=>syncGoogleCalendar(selectedCalendarId)}
+              disabled={gcalSyncing||!googleConnection.connected||!selectedCalendarId}
+              style={{background:'var(--gray-50)',border:'1px solid var(--gray-200)',color:'var(--gray-600)',padding:'6px 9px'}}
+            >
+              <RefreshCw size={12} style={{animation:gcalSyncing?'spin 1s linear infinite':'none'}}/>
+              {gcalSyncing?'A sincronizar':'Sincronizar'}
+            </button>
+          </div>
+          <p style={{fontSize:'var(--t-caption)',color:'var(--gray-500)',lineHeight:1.5,marginBottom:10}}>
+            A sincronização é bidirecional, mas só altera blocos geridos pela app. Usa um calendário dedicado; eventos pessoais ficam apenas para leitura. Alterações em conflito dão prioridade ao Google e eliminações são espelhadas apenas nos blocos da app.
+          </p>
+          {!googleConnection.connected?(
+            <>
+              <p style={{fontSize:'var(--t-caption)',color:'var(--gray-500)',lineHeight:1.5,marginBottom:10}}>
+                Cria um projeto no Google Cloud, ativa a Google Calendar API e cria um OAuth Client ID do tipo Desktop. As credenciais ficam encriptadas neste dispositivo; não as partilhes.
+              </p>
+              <div className="gcal-add-row">
+                <input
+                  className="sched-input"
+                  value={googleClientId}
+                  onChange={event=>{setGoogleClientId(event.target.value);setGcalSyncErrors([])}}
+                  placeholder="OAuth Desktop Client ID"
+                  aria-label="OAuth Desktop Client ID"
+                  autoComplete="off"
+                />
+                <input
+                  className="sched-input"
+                  type="password"
+                  value={googleClientSecret}
+                  onChange={event=>{setGoogleClientSecret(event.target.value);setGcalSyncErrors([])}}
+                  placeholder="Client secret (opcional para Desktop)"
+                  aria-label="OAuth Desktop Client secret opcional"
+                  autoComplete="off"
+                />
+                <button
+                  className="sched-btn"
+                  onClick={()=>connectGoogleAccount()}
+                  disabled={gcalSyncing||!googleClientId.trim()||!window.electronAPI}
+                  style={{background:'var(--gray-800)',border:'1px solid var(--gray-800)',color:'var(--white)',padding:'8px 12px',justifyContent:'center'}}
+                >Autorizar</button>
+              </div>
+              {!window.electronAPI&&(
+                <p style={{fontSize:'var(--t-caption)',color:'var(--gray-400)',marginTop:8}}>
+                  A ligação bidirecional só funciona na app de desktop.
+                </p>
+              )}
+            </>
+          ):(
+            <>
+              <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:8}}>
+                <strong style={{fontSize:'var(--t-caption)',color:'var(--gray-700)',fontWeight:600}}>
+                  Ligado{googleConnection.email?` como ${googleConnection.email}`:''}
+                </strong>
+                <span style={{fontSize:'var(--t-caption)',color:'var(--gray-400)',marginLeft:'auto'}}>
+                  {loadGCal().length} eventos Google
+                  {gcalLastSync?` · atualizado às ${gcalLastSync}`:''}
+                </span>
+              </div>
+              <div className="gcal-add-row" style={{gridTemplateColumns:'minmax(220px,1fr) auto auto'}}>
+                <select
+                  className="sched-input"
+                  value={selectedCalendarId}
+                  onChange={selectGoogleCalendar}
+                  disabled={gcalSyncing}
+                  aria-label="Calendário dedicado do Google"
+                >
+                  <option value="">Escolhe um calendário dedicado</option>
+                  {googleCalendars.filter(calendar=>!calendar.primary).map(calendar=>(
+                    <option key={calendar.id} value={calendar.id}>{calendar.summary}</option>
+                  ))}
+                </select>
+                <button className="sched-btn" onClick={()=>connectGoogleAccount(true)} disabled={gcalSyncing}
+                  style={{background:'var(--gray-50)',border:'1px solid var(--gray-200)',color:'var(--gray-600)',padding:'7px 9px'}}>
+                  Voltar a autorizar
+                </button>
+                <button className="sched-btn" onClick={disconnectGoogleAccount} disabled={gcalSyncing}
+                  style={{background:'var(--gray-50)',border:'1px solid var(--gray-200)',color:'var(--gray-600)',padding:'7px 9px'}}>
+                  Desligar
+                </button>
+              </div>
+              {!googleCalendars.some(calendar=>!calendar.primary)&&(
+                <p style={{fontSize:'var(--t-caption)',color:'var(--gray-400)',marginTop:8}}>
+                  Cria primeiro um calendário separado no Google Calendar; o calendário principal não é usado para proteger os teus eventos pessoais.
+                </p>
+              )}
+            </>
+          )}
+          {gcalSyncErrors.map((error,index)=>(
+            <p key={`${error.label}-${index}`} role="alert" style={{fontSize:'var(--t-caption)',color:'#b42318',marginTop:8}}>
+              {error.label}: {error.message}
+            </p>
+          ))}
+        </section>
       )}
 
       {/* ─── Fill prompt: unscheduled tasks exist while schedule already has blocks ─── */}
       {!fillPromptDismissed && unscheduledTasks.length > 0 && blocks.length > 0 && !weekView && (
-        <div style={{background:'#fdf2f7',border:'1.5px solid #fbcfe8',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:12,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <div style={{background:'var(--accent-50)',border:'1px solid var(--accent-100)',borderRadius:'var(--r)',padding:'10px 14px',marginBottom:12,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
           <span style={{fontSize:'var(--t-body)'}}>📋</span>
-          <span style={{fontSize:'var(--t-caption)',fontWeight:600,color:'#be185d',flex:1}}>
+          <span style={{fontSize:'var(--t-caption)',fontWeight:600,color:'var(--accent-500)',flex:1}}>
             {unscheduledTasks.length} tarefa{unscheduledTasks.length!==1?'s':''} adicionada{unscheduledTasks.length!==1?'s':''} em Hoje ainda não {unscheduledTasks.length!==1?'estão':'está'} no horário.
           </span>
-          <Btn onClick={()=>{ handleAutoSchedule(true); setFillPromptDismissed(true) }} solid color="#db2777" bg="#fdf2f7" style={{padding:'5px 12px'}}>
+          <Btn onClick={()=>{ handleAutoSchedule(true); setFillPromptDismissed(true) }} solid color="var(--accent-500)" bg="var(--accent-50)" style={{padding:'5px 12px'}}>
             <Zap size={12}/> Preencher espaços livres
           </Btn>
-          <button onClick={()=>setFillPromptDismissed(true)} style={{background:'none',border:'none',cursor:'pointer',color:'#db2777',opacity:0.5,padding:2,fontSize:'1rem',lineHeight:1}}>✕</button>
+          <button onClick={()=>setFillPromptDismissed(true)} style={{background:'none',border:'none',cursor:'pointer',color:'var(--accent-500)',opacity:0.5,padding:2,fontSize:'1rem',lineHeight:1}}>✕</button>
         </div>
       )}
 
@@ -1166,32 +1475,18 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
         })}
       </div>
 
-      {/* ─── Stats bar ─── */}
-      <div style={{display:'flex',gap:8,marginBottom:16,flexWrap:'wrap'}}>
+      {/* ─── Day summary ─── */}
+      <div className="schedule-summary">
         {[
-          {label:'Livre',     value:fmtDur(freeMins),         color:'#16a34a',bg:'var(--green-50)'},
-          {label:'Agendado',  value:fmtDur(scheduledMins),    color:'#0891b2',bg:'var(--cyan-50)'},
-          {label:'Total dia', value:`${totalHours}h`,         color:'#71717a',bg:'#fafafa'},
-          {label:'Aulas',     value:String(classBlocks.length),color:'#7c3aed',bg:'#f5f3ff'},
-        ].map(s=>(
-          <div key={s.label} style={{background:s.bg,border:`1px solid ${s.color}22`,borderRadius:'var(--r)',padding:'8px 14px',minWidth:90}}>
-            <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:s.color,letterSpacing:'0.07em'}}>{s.label}</p>
-            <p style={{fontFamily:'inherit',fontSize:'1.1rem',fontWeight:700,color:s.color}}>{s.value}</p>
+          {label:'Agendado', value:fmtDur(scheduledMins)},
+          {label:'Livre', value:fmtDur(freeMins)},
+          {label:'Aulas', value:String(classBlocks.length)},
+          {label:'Dia', value:`${totalHours}h disponíveis`},
+        ].map(item=>(
+          <div className="schedule-summary-item" key={item.label}>
+            <strong>{item.value}</strong><span>{item.label}</span>
           </div>
         ))}
-      </div>
-
-      {/* ─── AI summary ─── */}
-      <div style={{background:'var(--white)',border:'1px solid var(--gray-100)',borderRadius:'var(--r)',padding:'12px 16px',marginBottom:16,display:'flex',alignItems:'flex-start',gap:12}}>
-        <div style={{flex:1}}>
-          {summary
-            ?<p style={{fontSize:'var(--t-body)',color:'var(--gray-600)',lineHeight:1.7}}>{summary}</p>
-            :<p style={{fontSize:'var(--t-caption)',color:'var(--gray-400)',fontStyle:'italic'}}>Gera um resumo motivacional do teu dia com IA.</p>
-          }
-        </div>
-        <Btn onClick={handleAISummary} disabled={summaryLoading} bg="#f5f3ff" color="#7c3aed">
-          {summaryLoading?'...':'✨ Resumo'}
-        </Btn>
       </div>
 
       {/* ─── All-day events ─── */}
@@ -1216,8 +1511,8 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
               return (
                 <div key={ds} onClick={()=>{setSelDate(d);setWeekView(false)}}
                   style={{borderBottom:'1px solid #ececec',borderLeft:'1px solid #ececec',padding:'8px 4px 4px',textAlign:'center',cursor:'pointer',background:isSel?'#f7f7f7':'transparent'}}>
-                  <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:isT?'#db2777':'#bbb',letterSpacing:'0.06em'}}>{DAY_SHORT[(i+1)%7]}</p>
-                  <p style={{fontFamily:'inherit',fontSize:'1rem',fontWeight:700,color:isT?'#db2777':'#1a1a1a'}}>{d.getDate()}</p>
+                  <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:isT?'var(--accent-500)':'#bbb',letterSpacing:'0.06em'}}>{DAY_SHORT[(i+1)%7]}</p>
+                  <p style={{fontFamily:'inherit',fontSize:'1rem',fontWeight:700,color:isT?'var(--accent-500)':'var(--gray-900)'}}>{d.getDate()}</p>
                   <div style={{height:3,background:'var(--gray-100)',borderRadius:2,margin:'3px 4px 0'}}>
                     <div style={{height:'100%',width:`${fill}%`,background:stat.mins>4*60?'#16a34a':stat.mins>2*60?'#f59e0b':'#d4d4d8',borderRadius:2}}/>
                   </div>
@@ -1233,24 +1528,37 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
             </div>
             {weekDays.map((d,i)=>{
               const ds=toDateStr(d),dayBs=weekDayBlocks[ds]||[],isSel=ds===dateStr,isDragOver=dragOverWeekDay===ds
+              const isTodayColumn=ds===toDateStr(today)
               return (
                 <div key={ds}
                   onDragOver={weekPanelDragTask?e=>{e.preventDefault();setDragOverWeekDay(ds)}:undefined}
                   onDragLeave={weekPanelDragTask?()=>setDragOverWeekDay(null):undefined}
                   onDrop={weekPanelDragTask?e=>{e.preventDefault();handleWeekColDrop(ds,weekPanelDragTask);setWeekPanelDragTask(null);setDragOverWeekDay(null)}:undefined}
-                  style={{position:'relative',borderLeft:'1px solid #ececec',background:isDragOver?'#fdf2f7':isSel?'#fafafa':'transparent',transition:'background 0.15s'}}>
+                  style={{position:'relative',borderLeft:'1px solid var(--gray-100)',background:isDragOver?'var(--accent-50)':isSel?'var(--gray-50)':'transparent',transition:'background 0.15s'}}>
                   {hours.map(m=><div key={m} style={{height:HOUR_H,borderTop:'1px solid #f0f0f0'}}/>)}
                   {dayBs.filter(b=>b.startMins!=null).map(block=>{
                     const top=toPx(block.startMins-wakeMin),h=Math.max(toPx(block.endMins-block.startMins),12)
                     const s=STYLES[block.type]||STYLES.manual
                     return (
-                      <div key={block.id} title={block.title}
-                        style={{position:'absolute',top,left:2,right:2,height:h,background:block.bg||s.bg,border:`1px solid ${block.border||s.border}`,borderLeft:`3px solid ${block.color||s.color}`,borderRadius:4,overflow:'hidden',fontSize:'var(--t-caption)',fontWeight:500,color:block.color||s.color,padding:'1px 3px',display:'flex',alignItems:'center',gap:2}}>
+                      <div key={block.id} title={`${block.title} — abrir foco e Pomodoro`}
+                        role="button" tabIndex={0}
+                        onClick={e=>{e.stopPropagation();setSelDate(d);setWeekView(false);setFocusBlock(block)}}
+                        onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelDate(d);setWeekView(false);setFocusBlock(block)}}}
+                        style={{position:'absolute',top,left:2,right:2,height:h,background:block.bg||s.bg,border:`1px solid ${block.border||s.border}`,borderLeft:`3px solid ${block.color||s.color}`,borderRadius:4,overflow:'hidden',fontSize:'var(--t-caption)',fontWeight:500,color:block.color||s.color,padding:'1px 3px',display:'flex',alignItems:'center',gap:2,cursor:'pointer'}}>
                         {block.emoji&&<span>{block.emoji}</span>}
                         <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{block.title}</span>
                       </div>
                     )
                   })}
+                  {isTodayColumn&&currentMins>=wakeMin&&currentMins<=sleepMin&&(
+                    <div aria-label={`Hora atual: ${fmtTime(toTime(currentMins))}`}
+                      style={{position:'absolute',top:toPx(currentMins-wakeMin),left:0,right:0,height:2,background:'#ef4444',zIndex:5,pointerEvents:'none'}}>
+                      <div style={{position:'absolute',left:-3,top:-4,width:10,height:10,borderRadius:'50%',background:'#ef4444'}}/>
+                      <span style={{position:'absolute',left:8,top:-9,background:'#ef4444',color:'#fff',borderRadius:3,padding:'1px 3px',fontSize:9,fontWeight:700,lineHeight:1.2,whiteSpace:'nowrap'}}>
+                        AGORA {fmtTime(toTime(currentMins))}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -1358,16 +1666,10 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
         </>
       ):(
         /* ─── Day view ─── */
-        <div style={{display:'grid',gridTemplateColumns:'1fr 272px',gap:18,alignItems:'start'}}>
+        <div className="schedule-day-layout" style={{gridTemplateColumns:showDaySidebar?'minmax(0, 1fr) 248px':'minmax(0, 1fr)'}}>
 
           {/* Timeline */}
           <div style={{background:'var(--white)',borderRadius:'var(--r)',border:'1px solid var(--gray-100)',overflow:'hidden',position:'relative'}}>
-            {aiLoading&&(
-              <div style={{position:'absolute',inset:0,background:'var(--white)',zIndex:10,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:12}}>
-                <div style={{fontSize:'1.8rem',animation:'spin 1.2s linear infinite'}}>✨</div>
-                <p style={{fontSize:'var(--t-body)',fontWeight:500,color:'#db2777',fontFamily:'inherit'}}>A gerar horário com IA...</p>
-              </div>
-            )}
             <div style={{position:'relative',paddingLeft:56,paddingTop:16,cursor:'crosshair'}} onClick={handleTimelineClick}
               onDragOver={handleTimelineDragOver} onDragLeave={handleTimelineDragLeave} onDrop={handleTimelineDrop}>
               {/* Hour lines */}
@@ -1482,7 +1784,7 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
           </div>
 
           {/* Sidebar */}
-          <div style={{display:'flex',flexDirection:'column',gap:12}}>
+          {showDaySidebar&&<div style={{display:'flex',flexDirection:'column',gap:12}}>
 
             {/* Unscheduled tasks — drag to timeline */}
             {unscheduledTasks.length>0&&!weekView&&(
@@ -1513,7 +1815,7 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
           {/* Subjects */}
             {todaySubjects.length>0&&(
               <div className="sched-card">
-                <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:'var(--gray-400)',letterSpacing:'0.07em',marginBottom:12}}>📚 Cadeiras hoje</p>
+                <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:'var(--gray-400)',letterSpacing:'0.07em',marginBottom:12}}>📚 {getSubjectLabelsFromStorage(2)} hoje</p>
                 {todaySubjects.map(subj=>{
                   const target=dailyTargets[subj.key]
                   return (
@@ -1552,25 +1854,7 @@ export default function SchedulePage({ settings, setSettings, onNavigate, onStar
               </div>
             )}
 
-            {/* Week chart */}
-            <div className="sched-card">
-              <p style={{fontSize:'var(--t-caption)',fontWeight:500,color:'var(--gray-400)',letterSpacing:'0.07em',marginBottom:10}}>📊 Semana</p>
-              <div style={{display:'flex',gap:5,alignItems:'flex-end',height:60}}>
-                {weekStats.map(d=>{
-                  const maxM=Math.max(...weekStats.map(x=>x.mins),1)
-                  const barH=Math.max(4,Math.round((d.mins/maxM)*44))
-                  const barC=d.mins>4*60?'#16a34a':d.mins>2*60?'#f59e0b':'#e8e8e8'
-                  return (
-                    <div key={d.label} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:3}}>
-                      <div style={{width:'100%',height:barH,background:barC,borderRadius:3,transition:'height 0.3s'}} title={`${d.label}: ${fmtDur(d.mins)}`}/>
-                      <span style={{fontSize:'var(--t-caption)',fontWeight:500,color:'var(--gray-400)'}}>{d.label}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-          </div>
+          </div>}
         </div>
       )}
 

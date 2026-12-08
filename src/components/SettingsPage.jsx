@@ -1,50 +1,107 @@
 import DeadlineTypesEditor from './DeadlineTypesEditor'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, Trash2, ArchiveRestore } from 'lucide-react'
 import { smartEmoji } from './CalendarEmoji'
 import GradesPanel from './GradesPanel'
+import WeeklyReviewSettings from './WeeklyReviewSettings'
+import { getSubjectLabel } from '../utils/subjectLabels'
+import { getCloudSyncStatus, retryCloudSync, syncRestoredKeys } from '../lib/cloudSync'
 
-const AREA_MODULE_LABELS = { tasks: 'Tarefas', notes: 'Notas', topics: 'Tópicos', hours: 'Horas', deadlines: 'Prazos', grading: 'Avaliação' }
-const AREA_TYPES = {
-  study:       { label: 'Estudo',      emoji: '📚', modules: ['tasks', 'notes', 'topics', 'hours', 'deadlines', 'grading'] },
-  work:        { label: 'Trabalho',    emoji: '💼', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
-  internship:  { label: 'Estágio',     emoji: '🧪', modules: ['tasks', 'notes', 'hours', 'deadlines'] },
-  application: { label: 'Candidatura', emoji: '📨', modules: ['tasks', 'notes', 'deadlines'] },
-  home:        { label: 'Casa',        emoji: '🏠', modules: ['tasks', 'notes'] },
-  content:     { label: 'Conteúdo',    emoji: '🎬', modules: ['tasks', 'notes', 'deadlines'] },
-  other:       { label: 'Outra',       emoji: '✨', modules: ['tasks', 'notes'] },
-}
 const COLORS = [
-  { color: '#f9a8d4', textColor: '#9d174d' },
-  { color: '#c4b5fd', textColor: '#5b21b6' },
-  { color: '#fdba74', textColor: '#92400e' },
-  { color: '#86efac', textColor: '#14532d' },
-  { color: '#93c5fd', textColor: '#1e3a8a' },
-  { color: '#fde68a', textColor: '#92400e' },
-  { color: '#a5f3fc', textColor: '#164e63' },
-  { color: '#d9f99d', textColor: '#365314' },
+  { color: '#a8c2d8', textColor: '#2e4b66' },
+  { color: '#b8c9b3', textColor: '#36503a' },
+  { color: '#e1c49a', textColor: '#684c25' },
+  { color: '#c2bbd4', textColor: '#514865' },
+  { color: '#d4aaa0', textColor: '#65423b' },
+  { color: '#a8c9c4', textColor: '#2f5853' },
+  { color: '#c8cbc5', textColor: '#464a44' },
+  { color: '#ded2a6', textColor: '#625520' },
 ]
 const EMOJIS   = ['📚','🧠','🧬','📐','🎨','💻','🔬','📝','🎯','🌍','💡','🎵','⚡','🌱','🏛️','🔭']
 const DAY_NAMES = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
-
-const ACCENT_COLORS = [
-  { name: 'Rosa',    h: 340, s: '52%', l: '56%' },
-  { name: 'Roxo',   h: 265, s: '60%', l: '55%' },
-  { name: 'Azul',   h: 210, s: '70%', l: '50%' },
-  { name: 'Verde',  h: 150, s: '55%', l: '42%' },
-  { name: 'Laranja',h: 25,  s: '80%', l: '52%' },
-  { name: 'Teal',   h: 180, s: '55%', l: '42%' },
-  { name: 'Coral',  h: 10,  s: '75%', l: '58%' },
+const DAY_LABELS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
+const PROFILE_TYPES = [
+  { id: 'student', label: 'Estudante', terms: ['Cadeira', 'Cadeiras'] },
+  { id: 'professional', label: 'Profissional', terms: ['Área', 'Áreas'] },
+  { id: 'self_taught', label: 'Autodidata', terms: ['Tema', 'Temas'] },
 ]
 
-function applyAccent(h, s, l) {
-  document.documentElement.style.setProperty('--accent-h', h)
-  document.documentElement.style.setProperty('--accent-s', s)
-  document.documentElement.style.setProperty('--accent-l', l)
+const BACKUP_STATIC_KEYS = [
+  'study-sessions', 'exams', 'projects-v2', 'diary-entries',
+  'weekly-reviews', 'weekly-review-questions', 'subject-targets', 'user-settings',
+  'calendar-events', 'extra-tasks', 'eisenhower-overrides', 'task-tags',
+  'energy-levels', 'gcal-events', 'topics', 'topic-reviews', 'quiz-log', 'error-notebook', 'boards',
+  'exam-schedule', 'household-tasks', 'weekly-targets', 'show-matrix', 'quick-links', 'schedule-blocks',
+  'daily-study-targets', 'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters', 'inbox',
+]
+const BACKUP_ARRAY_KEYS = [
+  'study-sessions', 'exams', 'extra-tasks', 'diary-entries', 'weekly-reviews', 'weekly-plans',
+  'projects-v2', 'calendar-events', 'gcal-events', 'quick-links', 'topic-reviews',
+  'quiz-log', 'error-notebook', 'boards', 'inbox', 'household-tasks', 'old-grades', 'archived-semesters',
+]
+const BACKUP_OBJECT_KEYS = [
+  'subject-targets', 'eisenhower-overrides', 'task-tags', 'energy-levels', 'topics', 'user-settings',
+  'weekly-review-questions', 'subject-ects', 'weekly-targets', 'exam-schedule',
+  'daily-study-targets', 'schedule-blocks',
+]
+
+function isBackupKey(key) {
+  return BACKUP_STATIC_KEYS.includes(key) || key.startsWith('schedule-blocks-') ||
+    key.startsWith('tasks-') || key.startsWith('schedule-done-') || key.startsWith('schedule-snoozed-')
 }
+
+function collectBackupData() {
+  const data = {}
+  BACKUP_STATIC_KEYS.forEach(key => {
+    const raw = localStorage.getItem(key)
+    if (raw !== null) {
+      try { data[key] = JSON.parse(raw) } catch { data[key] = raw }
+    }
+  })
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (!key || !isBackupKey(key) || Object.prototype.hasOwnProperty.call(data, key)) continue
+    try { data[key] = JSON.parse(localStorage.getItem(key)) } catch {}
+  }
+  return data
+}
+
+function downloadBackupData(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function validateBackupData(data) {
+  if (typeof data !== 'object' || Array.isArray(data) || data === null) {
+    return ['O ficheiro deve conter um objeto JSON.']
+  }
+  const errors = []
+  BACKUP_ARRAY_KEYS.forEach(key => {
+    if (data[key] !== undefined && !Array.isArray(data[key])) errors.push(`"${key}" deve ser uma lista`)
+  })
+  BACKUP_OBJECT_KEYS.forEach(key => {
+    const value = data[key]
+    if (value !== undefined && (typeof value !== 'object' || Array.isArray(value) || value === null)) {
+      errors.push(`"${key}" deve ser um objeto`)
+    }
+  })
+  if (Array.isArray(data['study-sessions'])) {
+    const invalid = data['study-sessions'].filter(session => typeof session !== 'object' || session === null || typeof session.hours !== 'number')
+    if (invalid.length) errors.push(`${invalid.length} sessões inválidas em "study-sessions"`)
+  }
+  return errors
+}
+
 const SECTIONS = [
   { id: 'perfil',       label: 'Perfil',        emoji: '👤' },
-  { id: 'cadeiras',     label: 'Áreas',         emoji: '📚' },
+  { id: 'cadeiras',     label: 'Cadeiras',      emoji: '📚' },
   { id: 'notas',        label: 'Notas',         emoji: '📊' },
   { id: 'preferencias', label: 'Preferências',  emoji: '✨' },
 ]
@@ -52,15 +109,42 @@ const SECTIONS = [
 export default function SettingsPage({ settings, setSettings }) {
   const [section, setSection]         = useState('perfil')
   const [showSubjectForm, setShowSubjectForm] = useState(false)
-  const [areaMode, setAreaMode] = useState(false)
-  const [showAdvanced, setShowAdvanced] = useState(false)
   const [editingSubject, setEditingSubject]   = useState(null)
-  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
+  const [newSubject, setNewSubject]    = useState({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
   const [archivedSemesters, setArchivedSemesters] = useState(() => {
     try { return JSON.parse(localStorage.getItem('archived-semesters') || '[]') } catch { return [] }
   })
+  const [syncStatus, setSyncStatus] = useState(getCloudSyncStatus)
+  const [retryingSync, setRetryingSync] = useState(false)
+  const [pendingImport, setPendingImport] = useState(null)
+  const [importError, setImportError] = useState('')
+  const [importing, setImporting] = useState(false)
 
   const update = (key, val) => setSettings(p => ({ ...p, [key]: val }))
+  const updateWeeklyLimit = (subjectKey, value) => {
+    const limits = { ...(settings.weeklyAreaHours || {}) }
+    if (value === '') delete limits[subjectKey]
+    else limits[subjectKey] = Number(value)
+    update('weeklyAreaHours', limits)
+  }
+
+  useEffect(() => {
+    const updateStatus = event => setSyncStatus(event.detail || getCloudSyncStatus())
+    window.addEventListener('cloud-sync-status', updateStatus)
+    return () => window.removeEventListener('cloud-sync-status', updateStatus)
+  }, [])
+
+  const updateUserType = (type) => {
+    const currentIsDefault = PROFILE_TYPES.some(profile =>
+      profile.terms[0] === settings.subjectLabel && profile.terms[1] === settings.subjectLabelPlural)
+    const profile = PROFILE_TYPES.find(item => item.id === type)
+    if (!profile) return
+    setSettings(previous => ({
+      ...previous,
+      userType: type,
+      ...(currentIsDefault ? { subjectLabel: profile.terms[0], subjectLabelPlural: profile.terms[1] } : {}),
+    }))
+  }
 
   const handleArchiveSemester = () => {
     try {
@@ -82,8 +166,8 @@ export default function SettingsPage({ settings, setSettings }) {
     if (!newSubject.name.trim()) return
     const key = newSubject.name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') + '_' + Date.now()
     const methods = newSubject.methods.split('\n').map(m => m.trim()).filter(Boolean)
-    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods, type: newSubject.type, typeLabel: (newSubject.typeLabel || '').trim() || AREA_TYPES[newSubject.type]?.label, modules: newSubject.modules }])
-    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '', type: 'study', typeLabel: 'Estudo', modules: [...AREA_TYPES.study.modules] })
+    update('subjects', [...settings.subjects, { key, name: newSubject.name.trim(), emoji: newSubject.emoji, color: newSubject.color, textColor: newSubject.textColor, methods }])
+    setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' })
     setShowSubjectForm(false)
   }
 
@@ -173,100 +257,71 @@ export default function SettingsPage({ settings, setSettings }) {
   const [newLink, setNewLink] = useState({ label: '', url: '', emoji: '🔗' })
   const saveLinks = (updated) => { setLinksState(updated); localStorage.setItem('quick-links', JSON.stringify(updated)) }
 
-  const [apiKey, setApiKeyState] = useState(() => localStorage.getItem('groq-key') || '')
-
-  const saveApiKey = (val) => {
-    setApiKeyState(val)
-    localStorage.setItem('groq-key', val)
-  }
-
   const exportData = () => {
-    const staticKeys = [
-      'study-sessions', 'exams', 'projects-v2', 'diary-entries',
-      'weekly-reviews', 'subject-targets', 'user-settings',
-      'calendar-events', 'extra-tasks', 'eisenhower-overrides',
-      'energy-levels', 'gcal-config', 'gcal-events', 'groq-key', 'topics', 'topic-reviews','quiz-log', 'error-notebook', 'boards',
-      'exam-schedule', 'household-tasks', 'weekly-targets', 'show-matrix', 'quick-links', 'schedule-blocks',
-      'daily-study-targets', 'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters', 'inbox',
-    ]
-    const data = {}
-    staticKeys.forEach(k => {
-      const raw = localStorage.getItem(k)
-      if (raw !== null) { if (k === 'groq-key') data[k] = raw; else { try { data[k] = JSON.parse(raw) } catch { data[k] = raw } } }
-    })
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if ((k.startsWith('tasks-') || k.startsWith('schedule-blocks-') || k.startsWith('schedule-done-') || k.startsWith('schedule-snoozed-'))) {
-        try { data[k] = JSON.parse(localStorage.getItem(k)) } catch {}
-      }
-    }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `wsidnx-backup-${new Date().toISOString().split('T')[0]}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBackupData(
+      collectBackupData(),
+      `wsidnx-backup-${new Date().toISOString().split('T')[0]}.json`,
+    )
   }
 
   const importData = (e) => {
-    const file = e.target.files[0]
+    const file = e.target.files?.[0]
     if (!file) return
+    setPendingImport(null)
+    setImportError('')
     const reader = new FileReader()
     reader.onload = (ev) => {
       try {
         const data = JSON.parse(ev.target.result)
-        if (typeof data !== 'object' || Array.isArray(data) || data === null)
-          throw new Error('Estrutura inválida: o ficheiro deve ser um objeto JSON')
-
-        // Schema validation for known array/object keys
-        const ARRAY_KEYS = ['study-sessions','exams','extra-tasks','diary-entries','weekly-reviews','projects-v2','calendar-events','gcal-events','quick-links','topic-reviews','quiz-log', 'error-notebook','boards','inbox']
-        const OBJECT_KEYS = ['subject-targets','eisenhower-overrides','energy-levels','topics','user-settings']
-        const errors = []
-        ARRAY_KEYS.forEach(k => { if (data[k] !== undefined && !Array.isArray(data[k])) errors.push(`"${k}" deve ser uma lista`) })
-        OBJECT_KEYS.forEach(k => { if (data[k] !== undefined && (typeof data[k] !== 'object' || Array.isArray(data[k]) || data[k] === null)) errors.push(`"${k}" deve ser um objeto`) })
-        // Validate session structure if present
-        if (Array.isArray(data['study-sessions'])) {
-          const bad = data['study-sessions'].filter(s => typeof s !== 'object' || s === null || typeof s.hours !== 'number')
-          if (bad.length > 0) errors.push(`${bad.length} sessões inválidas em "study-sessions"`)
-        }
+        const errors = validateBackupData(data)
         if (errors.length > 0) {
-          window.alert(`Ficheiro inválido:\n• ${errors.join('\n• ')}`)
-          e.target.value = ''
+          setImportError(`Ficheiro inválido: ${errors.join('; ')}`)
           return
         }
-
-        const ALLOWED_KEYS = new Set([
-          'study-sessions','exams','topics','exam-schedule','extra-tasks',
-          'diary-entries','weekly-reviews','projects-v2','household-tasks',
-          'subject-targets','eisenhower-overrides','energy-levels','show-matrix',
-          'groq-key','user-settings','calendar-events','gcal-events',
-          'quick-links','schedule-blocks','daily-study-targets','topic-reviews','quiz-log', 'error-notebook', 'boards',
-          'weekly-targets','subject-ects','old-grades','weekly-plans','archived-semesters','inbox',
-        ])
-        Object.entries(data).forEach(([key, value]) => {
-          const allowed = ALLOWED_KEYS.has(key)
-            || key.startsWith('schedule-blocks-')
-            || key.startsWith('tasks-')
-            || key.startsWith('schedule-done-')
-            || key.startsWith('schedule-snoozed-')
-          if (!allowed) return
-          if (value === null || value === undefined) return
-          if (key === 'groq-key') localStorage.setItem(key, String(value))
-          else localStorage.setItem(key, JSON.stringify(value))
-        })
-        window.alert('Dados importados! A app vai recarregar.')
-        window.location.reload()
+        const entries = Object.entries(data).filter(([key, value]) => isBackupKey(key) && value !== null && value !== undefined)
+        if (entries.length === 0) {
+          setImportError('O ficheiro não contém dados reconhecidos para restaurar.')
+          return
+        }
+        setPendingImport({ filename: file.name, data, entries })
       } catch (err) {
-        window.alert(`Ficheiro inválido: ${err.message || 'JSON mal formatado'}`)
+        setImportError(`Ficheiro inválido: ${err.message || 'JSON mal formatado'}`)
       }
     }
+    reader.onerror = () => setImportError('Não foi possível ler o ficheiro selecionado.')
     reader.readAsText(file)
     e.target.value = ''
   }
 
+  const confirmImport = async () => {
+    if (!pendingImport || importing) return
+    setImporting(true)
+    setImportError('')
+    try {
+      const backupName = `wsidnx-copia-seguranca-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
+      downloadBackupData(collectBackupData(), backupName)
+      const importedSettings = pendingImport.data['user-settings']
+      if (importedSettings && window.electronAPI?.saveSettings) {
+        await window.electronAPI.saveSettings(importedSettings)
+      }
+      pendingImport.entries.forEach(([key, value]) => {
+        localStorage.setItem(key, JSON.stringify(value))
+      })
+      const synced = await syncRestoredKeys(pendingImport.entries.map(([key]) => key))
+      if (!synced) {
+        setImportError('A cópia foi reposta neste dispositivo, mas não chegou à cloud. Mantém a app aberta e tenta novamente antes de voltar a carregar a página.')
+        setImporting(false)
+        return
+      }
+      window.location.reload()
+    } catch (error) {
+      setImportError(`Não foi possível concluir o restauro: ${error.message || 'erro desconhecido'}`)
+      setImporting(false)
+    }
+  }
+
   const removeSubject = (key) => {
-    if (!window.confirm(`Remover cadeira? Esta ação não pode ser desfeita.`)) return
+    if (!window.confirm(`Remover ${getSubjectLabel(settings).toLowerCase()}? Esta ação não pode ser desfeita.`)) return
     update('subjects', settings.subjects.filter(s => s.key !== key))
     const newSchedule = {}
     Object.entries(settings.schedule).forEach(([day, keys]) => {
@@ -275,19 +330,17 @@ export default function SettingsPage({ settings, setSettings }) {
     update('schedule', newSchedule)
   }
 
-  const notifUpdate = (key, val) => update('notifications', { ...(settings.notifications || {}), [key]: val })
-  const NOTIF_GROUPS = [
-    { id: 'progress', label: 'Progresso diário',   desc: 'Horas estudadas ao longo do dia, meta atingida e sugestão de pausa longa', keys: ['studyProgress', 'dailyGoal', 'longBreak'] },
-    { id: 'exams',    label: 'Exames e prazos',    desc: 'Aviso no dia de testes e exames marcados', keys: ['examDay'] },
-    { id: 'habits',   label: 'Hábitos', desc: 'Cadeiras esquecidas e meta a meio da semana', keys: ['neglectedSubject', 'midWeekGoal'] },
-    { id: 'morning',  label: 'Lembrete matinal',   desc: 'Mensagem ao acordar, com destaque para exames próximos', keys: ['morningReminder'] },
-  ]
-  const notifGroupValue = (keys) => keys.every(k => settings.notifications?.[k] !== false)
-  const notifGroupToggle = (keys, val) => {
-    const next = { ...(settings.notifications || {}) }
-    keys.forEach(k => { next[k] = val })
-    update('notifications', next)
+  const notifications = {
+    morningReminder: true,
+    deadlines: true,
+    endOfDay: true,
+    morningTime: '08:00',
+    deadlinesTime: '09:00',
+    endOfDayTime: '20:00',
+    ...(settings.notifications || {}),
   }
+  const updateNotification = (key, value) =>
+    update('notifications', { ...notifications, [key]: value })
 
   // Period / goals calculations (used in cadeiras section)
   const today = new Date(); today.setHours(0,0,0,0)
@@ -300,31 +353,56 @@ export default function SettingsPage({ settings, setSettings }) {
   const totalTarget = settings.subjects?.filter(s => !s.closed).reduce((a, s) => a + getTarget(s.key), 0) || 0
 
   return (
-    <div className="fade-in">
+    <div className="fade-in settings-page">
       <div className="page-header">
-        <h1>⚙️ Definições</h1>
+        <h1>Definições</h1>
         <p className="subtitle">Personaliza a app ao teu gosto</p>
       </div>
 
       {/* Section tabs */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 24, flexWrap: 'wrap' }}>
+      <div className="settings-tabs">
         {SECTIONS.map(s => (
-          <button key={s.id} onClick={() => setSection(s.id)} style={{
-            padding: '7px 14px', borderRadius: 50, fontFamily: 'inherit', fontWeight: 700, fontSize: 'var(--t-body)', cursor: 'pointer',
-            border: `2px solid ${section === s.id ? 'var(--rose-400)' : 'var(--gray-200)'}`,
-            background: section === s.id ? 'var(--rose-50)' : 'var(--white)',
-            color: section === s.id ? 'var(--rose-400)' : 'var(--gray-500)',
-          }}>{smartEmoji(s.emoji)} {s.label}</button>
+          <button
+            key={s.id}
+            className={`settings-tab ${section === s.id ? 'active' : ''}`}
+            onClick={() => setSection(s.id)}
+          >
+            {smartEmoji(s.emoji)} {s.id === 'cadeiras' ? getSubjectLabel(settings, 2) : s.label}
+          </button>
         ))}
       </div>
 
       {/* ── PERFIL ── */}
       {section === 'perfil' && (
-        <div className="card">
-          <div className="card-body">
-            <div>
-              <label style={labelStyle}>O teu nome</label>
-              <input type="text" style={inputStyle} value={settings.name} onChange={e => update('name', e.target.value)} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card">
+            <div className="card-body">
+              <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-700)', fontWeight: 700, marginBottom: 8 }}>Modelo de utilização</p>
+              <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginBottom: 14 }}>
+                Adapta a linguagem da app ao teu contexto. Podes alterar os termos livremente.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
+                {PROFILE_TYPES.map(profile => (
+                  <button
+                    key={profile.id}
+                    className={settings.userType === profile.id ? 'btn btn-primary' : 'btn btn-secondary'}
+                    aria-pressed={settings.userType === profile.id}
+                    onClick={() => updateUserType(profile.id)}
+                  >
+                    {profile.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div>
+                  <label style={labelStyle}>Termo no singular</label>
+                  <input style={inputStyle} value={settings.subjectLabel || ''} onChange={event => update('subjectLabel', event.target.value)} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Termo no plural</label>
+                  <input style={inputStyle} value={settings.subjectLabelPlural || ''} onChange={event => update('subjectLabelPlural', event.target.value)} />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -336,10 +414,8 @@ export default function SettingsPage({ settings, setSettings }) {
 
           {/* Subject list */}
           <div>
-            <p style={subHeadStyle}>CADEIRAS</p>
-            {(() => {
-  const isStudy = x => !x.type || x.type === 'study'
-  const rows = show => settings.subjects.map((s, idx) => isStudy(s) === show && (
+            <p style={subHeadStyle}>{getSubjectLabel(settings, 2).toUpperCase()}</p>
+            {settings.subjects.map((s, idx) => (
               <div key={s.key} style={{ background: s.closed ? 'var(--gray-50)' : 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', marginBottom: 10, overflow: 'hidden', opacity: s.closed ? 0.75 : 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderLeft: `4px solid ${s.closed ? 'var(--gray-200)' : s.color}` }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -350,9 +426,6 @@ export default function SettingsPage({ settings, setSettings }) {
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <p style={{ fontWeight: 700, fontSize: 'var(--t-body)', color: s.closed ? 'var(--gray-400)' : s.textColor, margin: 0 }}>{s.name}</p>
-                      {s.type && s.type !== 'study' && (
-                        <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, padding: '1px 8px', borderRadius: 99, background: s.color, color: s.textColor }}>{s.typeLabel || s.type}</span>
-                      )}
                       {s.closed && (
                         <span style={{ fontSize: 'var(--t-caption)', fontWeight: 700, padding: '1px 7px', borderRadius: 99, background: 'var(--gray-200)', color: 'var(--gray-500)' }}>
                           fechada
@@ -458,47 +531,13 @@ export default function SettingsPage({ settings, setSettings }) {
                   </div>
                 )}
               </div>
-            ))
-  return (
-    <>
-      {rows(true)}
-      <p style={{ ...subHeadStyle, marginTop: 24 }}>OUTRAS ÁREAS</p>
-      {!settings.subjects.some(x => !isStudy(x)) && <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '0 0 10px' }}>Trabalho, estágio, casa, candidaturas…</p>}
-      {rows(false)}
-    </>
-  )
-})()}
+            ))}
 
             {showSubjectForm ? (
               <div style={{ background: 'var(--gray-50)', border: '1px dashed var(--gray-200)', borderRadius: 'var(--r)', padding: 16 }}>
-                <div style={{ marginBottom: 10, display: areaMode ? 'block' : 'none' }}>
-                  <label style={labelStyle}>Tipo de área</label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {Object.entries(AREA_TYPES).filter(([k]) => k !== 'study').map(([k, t]) => (
-                      <button key={k} type="button" className={newSubject.type === k ? 'btn btn-primary' : 'btn btn-secondary'}
-                        onClick={() => setNewSubject(p => ({ ...p, type: k, typeLabel: t.label, emoji: t.emoji, modules: [...t.modules] }))}>
-                        {t.emoji} {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <details style={{ marginBottom: 10, display: areaMode ? 'block' : 'none' }}>
-                  <summary style={{ ...labelStyle, cursor: 'pointer' }}>Personalizar</summary>
-                  <input type="text" style={{ ...inputStyle, margin: '8px 0' }} placeholder="Nome do tipo (podes mudar)" value={newSubject.typeLabel} onChange={e => setNewSubject(p => ({ ...p, typeLabel: e.target.value }))} />
-                  <label style={labelStyle}>Módulos</label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                    {Object.entries(AREA_MODULE_LABELS).map(([m, l]) => (
-                      <label key={m} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--t-caption)', cursor: 'pointer' }}>
-                        <input type="checkbox" checked={newSubject.modules.includes(m)}
-                          onChange={e => setNewSubject(p => ({ ...p, modules: e.target.checked ? [...p.modules, m] : p.modules.filter(x => x !== m) }))} />
-                        {l}
-                      </label>
-                    ))}
-                  </div>
-                </details>
                 <div style={{ marginBottom: 10 }}>
                   <label style={labelStyle}>Nome</label>
-                  <input type="text" style={inputStyle} placeholder={areaMode ? 'Ex: Estágio, Casa, YouTube...' : 'Ex: Matemática, Python...'} value={newSubject.name} onChange={e => setNewSubject(p => ({ ...p, name: e.target.value }))} autoFocus />
+                  <input type="text" style={inputStyle} placeholder={`Ex: ${getSubjectLabel(settings).toLowerCase()} de Matemática, Python...`} value={newSubject.name} onChange={e => setNewSubject(p => ({ ...p, name: e.target.value }))} autoFocus />
                 </div>
                 <div style={{ marginBottom: 10 }}>
                   <label style={labelStyle}>Emoji</label>
@@ -516,12 +555,10 @@ export default function SettingsPage({ settings, setSettings }) {
                     ))}
                   </div>
                 </div>
-                {newSubject.type === 'study' && (
                 <div style={{ marginBottom: 12 }}>
                   <label style={labelStyle}>Métodos de estudo (um por linha)</label>
                   <textarea rows={3} style={{ ...inputStyle, resize: 'vertical' }} placeholder={'Ex:\nLer o capítulo\nFazer resumo'} value={newSubject.methods} onChange={e => setNewSubject(p => ({ ...p, methods: e.target.value }))} />
                 </div>
-                )}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button className="btn btn-primary" onClick={addSubject}><Plus size={13} /> Adicionar</button>
                   <button className="btn btn-ghost" onClick={() => setShowSubjectForm(false)}>Cancelar</button>
@@ -530,12 +567,8 @@ export default function SettingsPage({ settings, setSettings }) {
             ) : (
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn btn-secondary" style={{ flex: 1, justifyContent: 'center' }}
-                  onClick={() => { setAreaMode(false); setNewSubject(p => ({ ...p, type: 'study', typeLabel: AREA_TYPES.study.label, emoji: AREA_TYPES.study.emoji, modules: [...AREA_TYPES.study.modules] })); setShowSubjectForm(true) }}>
-                  <Plus size={14} /> Adicionar cadeira
-                </button>
-                <button className="btn btn-secondary" style={{ flex: 1, justifyContent: 'center' }}
-                  onClick={() => { setAreaMode(true); setNewSubject(p => ({ ...p, type: 'work', typeLabel: AREA_TYPES.work.label, emoji: AREA_TYPES.work.emoji, modules: [...AREA_TYPES.work.modules] })); setShowSubjectForm(true) }}>
-                  <Plus size={14} /> Adicionar área
+                  onClick={() => { setNewSubject({ name: '', emoji: '📚', color: COLORS[0].color, textColor: COLORS[0].textColor, methods: '' }); setShowSubjectForm(true) }}>
+                  <Plus size={14} /> Adicionar {getSubjectLabel(settings).toLowerCase()}
                 </button>
               </div>
             )}
@@ -563,7 +596,7 @@ export default function SettingsPage({ settings, setSettings }) {
                             }}>{s.emoji} {s.name}</button>
                           )
                         })}
-                        {settings.subjects.filter(s => !s.closed).length === 0 && <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)' }}>Adiciona cadeiras primeiro</p>}
+                        {settings.subjects.filter(s => !s.closed).length === 0 && <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)' }}>Adiciona {getSubjectLabel(settings, 2).toLowerCase()} primeiro</p>}
                       </div>
                     </div>
                   ))}
@@ -600,12 +633,24 @@ export default function SettingsPage({ settings, setSettings }) {
                 </div>
               </div>
 
+              <div className="card">
+                <label className="card-body" style={{ display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={settings.examSeason === true} onChange={event => update('examSeason', event.target.checked)} />
+                  <span style={{ flex: 1 }}>
+                    <strong style={{ display: 'block', color: 'var(--gray-800)', fontSize: 'var(--t-body)' }}>Época de exames ativa</strong>
+                    <span style={{ display: 'block', color: 'var(--gray-500)', fontSize: 'var(--t-caption)', marginTop: 3 }}>
+                      Mostra em Hoje e no Diário de Bordo os tópicos agendados no calendário de Exames.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
               {/* Per-subject targets */}
               {settings.subjects?.filter(s => !s.closed).length > 0 && (
                 <div className="card">
                   <div className="card-body">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                      <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-500)', letterSpacing: 0.4 }}>📚 Metas por cadeira</p>
+                      <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-500)', letterSpacing: 0.4 }}>📚 Metas por {getSubjectLabel(settings, 2).toLowerCase()}</p>
                       <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>Total: {totalTarget.toFixed(0)}h</span>
                     </div>
                     {settings.subjects.filter(s => !s.closed).map(s => {
@@ -660,6 +705,51 @@ export default function SettingsPage({ settings, setSettings }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
 
           <DeadlineTypesEditor settings={settings} update={update} inputStyle={inputStyle} subHeadStyle={subHeadStyle} />
+          <WeeklyReviewSettings />
+
+          <div>
+            <p style={subHeadStyle}>PLANO SEMANAL</p>
+            <div className="card">
+              <div className="card-body">
+                <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginBottom: 14 }}>
+                  O plano gerado por código respeita o dia protegido e estes limites. Cada bloco sugerido corresponde a uma hora.
+                </p>
+                <div style={{ maxWidth: 360, marginBottom: 18 }}>
+                  <label style={labelStyle}>Dia protegido</label>
+                  <select
+                    style={inputStyle}
+                    value={settings.protectedDay ?? ''}
+                    onChange={event => update('protectedDay', event.target.value === '' ? null : Number(event.target.value))}
+                  >
+                    <option value="">Sem dia protegido</option>
+                    {DAY_LABELS.map((day, index) => <option key={day} value={index}>{day}</option>)}
+                  </select>
+                </div>
+                <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-600)', fontWeight: 700, marginBottom: 8 }}>
+                  Limite de horas por {getSubjectLabel(settings).toLowerCase()} / semana
+                </p>
+                {settings.subjects.filter(subject => !subject.closed).length === 0 ? (
+                  <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>Adiciona uma matéria para definir limites.</p>
+                ) : settings.subjects.filter(subject => !subject.closed).map(subject => (
+                  <div key={subject.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--gray-100)' }}>
+                    <span style={{ flex: 1, color: 'var(--gray-700)', fontSize: 'var(--t-body)' }}>{subject.emoji} {subject.name}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="168"
+                      step="1"
+                      aria-label={`Limite semanal: ${subject.name}`}
+                      placeholder="Sem limite"
+                      value={settings.weeklyAreaHours?.[subject.key] ?? ''}
+                      onChange={event => updateWeeklyLimit(subject.key, event.target.value)}
+                      style={{ ...inputStyle, width: 120, textAlign: 'right' }}
+                    />
+                    <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)' }}>h</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
 
           {/* Appearance */}
           <div>
@@ -677,35 +767,6 @@ export default function SettingsPage({ settings, setSettings }) {
                         color: settings.theme === t.id ? 'var(--rose-400)' : 'var(--gray-600)',
                       }}>{t.label}</button>
                     ))}
-                  </div>
-                </div>
-                <div>
-                  <label style={labelStyle}>Cor de acento</label>
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
-                    {ACCENT_COLORS.map(c => {
-                      const isActive = settings.accentH === c.h
-                      return (
-                        <button
-                          key={c.name}
-                          onClick={() => {
-                            applyAccent(c.h, c.s, c.l)
-                            update('accentH', c.h)
-                            update('accentS', c.s)
-                            update('accentL', c.l)
-                          }}
-                          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer' }}
-                        >
-                          <div style={{
-                            width: 44, height: 44, borderRadius: '50%',
-                            background: `hsl(${c.h}, ${c.s}, ${c.l})`,
-                            border: isActive ? '3px solid var(--gray-800)' : '3px solid transparent',
-                            boxShadow: isActive ? '0 0 0 2px white inset' : 'none',
-                            transition: 'all 0.15s',
-                          }} />
-                          <span style={{ fontSize: 'var(--t-caption)', fontWeight: 600, color: isActive ? 'var(--gray-800)' : 'var(--gray-400)' }}>{c.name}</span>
-                        </button>
-                      )
-                    })}
                   </div>
                 </div>
               </div>
@@ -740,27 +801,37 @@ export default function SettingsPage({ settings, setSettings }) {
                 <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginBottom: 20 }}>
                   Ativa ou desativa cada tipo de notificação. As notificações requerem permissão do sistema.
                 </p>
-                {NOTIF_GROUPS.map(({ id, label, desc, keys }) => {
-                  const val = notifGroupValue(keys)
+                {[
+                  { id: 'morning', key: 'morningReminder', timeKey: 'morningTime', label: 'Lembrete da manhã', desc: 'Uma nota para começar o dia.' },
+                  { id: 'deadlines', key: 'deadlines', timeKey: 'deadlinesTime', label: 'Prazos', desc: 'Aviso de exames e prazos próximos.' },
+                  { id: 'endOfDay', key: 'endOfDay', timeKey: 'endOfDayTime', label: 'Fim do dia', desc: 'Resumo das horas registadas hoje.' },
+                ].map(({ id, key, timeKey, label, desc }) => {
+                  const val = notifications[key] !== false
                   return (
                     <div key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, gap: 16 }}>
                       <div>
                         <p style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: 'var(--gray-700)', margin: 0 }}>{label}</p>
                         <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '2px 0 0' }}>{desc}</p>
                       </div>
-                      <button
-                        onClick={() => notifGroupToggle(keys, !val)}
-                        style={{
-                          flexShrink: 0, width: 44, height: 24, borderRadius: 'var(--r)', border: 'none', cursor: 'pointer',
-                          background: val ? 'var(--rose-400)' : 'var(--gray-200)',
-                          transition: 'background 0.2s', position: 'relative',
-                        }}
-                      >
-                        <span style={{
-                          position: 'absolute', top: 3, left: val ? 23 : 3, width: 18, height: 18,
-                          borderRadius: '50%', background: 'white', transition: 'left 0.2s',
-                        }} />
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <input type="time" aria-label={`Hora: ${label}`} style={{ ...inputStyle, width: 120 }}
+                          value={notifications[timeKey]} onChange={e => updateNotification(timeKey, e.target.value)} />
+                        <button
+                          aria-label={`${val ? 'Desativar' : 'Ativar'} ${label}`}
+                          aria-pressed={val}
+                          onClick={() => updateNotification(key, !val)}
+                          style={{
+                            flexShrink: 0, width: 44, height: 24, borderRadius: 'var(--r)', border: 'none', cursor: 'pointer',
+                            background: val ? 'var(--rose-400)' : 'var(--gray-200)',
+                            transition: 'background 0.2s', position: 'relative',
+                          }}
+                        >
+                          <span style={{
+                            position: 'absolute', top: 3, left: val ? 23 : 3, width: 18, height: 18,
+                            borderRadius: '50%', background: 'white', transition: 'left 0.2s',
+                          }} />
+                        </button>
+                      </div>
                     </div>
                   )
                 })}
@@ -806,18 +877,38 @@ export default function SettingsPage({ settings, setSettings }) {
         </div>
       )}
 
-      {/* ── DADOS (avançado, escondido por defeito) ── */}
+      {/* ── DADOS AVANÇADOS ── */}
       {section === 'perfil' && (
-        <div style={{ marginTop: 20 }}>
-          <button
-            onClick={() => setShowAdvanced(v => !v)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--gray-400)' }}
-          >
-            <span style={{ display: 'inline-block', transition: 'transform 0.15s', transform: showAdvanced ? 'rotate(90deg)' : 'none' }}>▸</span>
-            Avançado
-          </button>
-          {showAdvanced && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 20 }}>
+          <div className="card">
+            <div className="card-body" role="status" aria-live="polite">
+              <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-600)', fontWeight: 700, marginBottom: 6 }}>Sincronização</p>
+              <p style={{ fontSize: 'var(--t-caption)', color: syncStatus.state === 'error' ? 'var(--red-500)' : 'var(--gray-500)', marginBottom: 6 }}>
+                {syncStatus.state === 'synced' && 'Dados sincronizados com a conta.'}
+                {syncStatus.state === 'syncing' && 'A sincronizar alterações…'}
+                {syncStatus.state === 'pending' && 'Alterações à espera de sincronização.'}
+                {syncStatus.state === 'error' && 'Não foi possível sincronizar. Os dados continuam guardados neste dispositivo.'}
+                {syncStatus.state === 'offline' && 'Sem sessão cloud: os dados ficam guardados neste dispositivo.'}
+              </p>
+              {syncStatus.lastSyncedAt && (
+                <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '0 0 10px' }}>
+                  Última sincronização: {new Date(syncStatus.lastSyncedAt).toLocaleString('pt-PT')}
+                </p>
+              )}
+              {syncStatus.state === 'error' && (
+                <button
+                  className="btn btn-secondary"
+                  disabled={retryingSync}
+                  onClick={async () => {
+                    setRetryingSync(true)
+                    try { await retryCloudSync() } finally { setRetryingSync(false) }
+                  }}
+                >
+                  {retryingSync ? 'A tentar…' : 'Tentar novamente'}
+                </button>
+              )}
+            </div>
+          </div>
           {(() => {
             try {
               let bytes = 0
@@ -851,24 +942,9 @@ export default function SettingsPage({ settings, setSettings }) {
           })()}
           <div className="card">
             <div className="card-body">
-              <label style={labelStyle}>Chave API Groq (resumo do horário, planeamento de domingo e IA nos exames)</label>
-              <input
-                type="password"
-                style={inputStyle}
-                placeholder="gsk_..."
-                value={apiKey}
-                onChange={e => saveApiKey(e.target.value)}
-              />
-              <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginTop: 6 }}>
-                Guardada localmente. Usada pelas funções de IA: resumo do dia, planeamento de domingo e ajuda nos exames.
-              </p>
-            </div>
-          </div>
-          <div className="card">
-            <div className="card-body">
               <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-600)', fontWeight: 600, marginBottom: 6 }}>Exportar / importar dados</p>
               <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', marginBottom: 12 }}>
-                Guarda ou restaura uma cópia de todos os teus dados (sessões, exames, projetos, reflexões). Importar substitui os dados existentes.
+                Exporta os dados deste dispositivo. Ao restaurar, os valores das chaves incluídas no ficheiro são substituídos; os restantes dados mantêm-se.
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button className="btn btn-secondary" onClick={exportData}>
@@ -879,6 +955,32 @@ export default function SettingsPage({ settings, setSettings }) {
                   <input type="file" accept=".json" onChange={importData} style={{ display: 'none' }} />
                 </label>
               </div>
+              {importError && <p role="alert" style={{ color: 'var(--red-500)', fontSize: 'var(--t-caption)', marginTop: 12 }}>{importError}</p>}
+              {pendingImport && (
+                <div role="dialog" aria-modal="true" aria-labelledby="restore-preview-title" style={{ marginTop: 16, padding: 16, border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', background: 'var(--gray-50)' }}>
+                  <p id="restore-preview-title" style={{ fontSize: 'var(--t-body)', color: 'var(--gray-700)', fontWeight: 700, marginBottom: 6 }}>Rever restauro</p>
+                  <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', marginBottom: 8 }}>
+                    {pendingImport.filename} · {pendingImport.entries.length} categorias de dados.
+                    Será descarregada uma cópia de segurança deste dispositivo antes de importar.
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                    {pendingImport.entries.slice(0, 8).map(([key, value]) => {
+                      const count = Array.isArray(value) ? `${value.length} registos` : value && typeof value === 'object' ? `${Object.keys(value).length} campos` : '1 valor'
+                      return <span key={key} style={{ padding: '3px 8px', borderRadius: 99, background: 'var(--white)', border: '1px solid var(--gray-200)', color: 'var(--gray-600)', fontSize: 'var(--t-caption)' }}>{key}: {count}</span>
+                    })}
+                    {pendingImport.entries.length > 8 && <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', alignSelf: 'center' }}>+{pendingImport.entries.length - 8} outras</span>}
+                  </div>
+                  <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', marginBottom: 12 }}>
+                    Só serão alteradas as categorias presentes neste ficheiro. Confirma apenas se reconheces a cópia.
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button className="btn btn-secondary" onClick={() => setPendingImport(null)} disabled={importing}>Cancelar</button>
+                    <button className="btn btn-primary" onClick={confirmImport} disabled={importing}>
+                      {importing ? 'A importar…' : 'Descarregar cópia e importar'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -898,8 +1000,6 @@ export default function SettingsPage({ settings, setSettings }) {
               )}
             </div>
           </div>
-          </div>
-          )}
         </div>
       )}
 

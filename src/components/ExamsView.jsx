@@ -8,6 +8,7 @@ import { getEventTypeNames, getAssessmentTypeNames } from '../utils/deadlineType
 import { daysUntil } from '../utils/dates'
 import { activeSubjects, withoutClosedSubjects } from '../utils/subjects'
 import { useToast, ToastContainer } from './Toast'
+import { distributeTopics } from '../lib/examSchedule'
 
 
 function exportICS(exams) {
@@ -63,10 +64,6 @@ export default function ExamsView({ settings }) {
   const [topics, setTopics]     = useState(() => load("topics", {}))
   const [schedule, setSchedule] = useState(() => load("exam-schedule", {}))
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
-  const [aiResult, setAiResult] = useState("")
-  const [aiPlan, setAiPlan]     = useState(null)
-  const [aiLoading, setAiLoading] = useState(false)
-  const [aiMinimized, setAiMinimized] = useState(false)
 
   const [selectedSubject, setSelectedSubject] = useState(firstSubjectName)
   const [showForm, setShowForm]               = useState(false)
@@ -216,7 +213,7 @@ export default function ExamsView({ settings }) {
       // Add to target day (dedup), keeping which subject the topic belongs to
       const existing = next[targetDate] || []
       if (!existing.find(t => t.id === topic.id)) {
-        next[targetDate] = [...existing, { ...topic, subject: topic.subject || selectedSubject }]
+        next[targetDate] = [...existing, { ...topic, subject: topic.subject || selectedSubject, source: 'manual' }]
       }
       return next
     })
@@ -228,7 +225,7 @@ export default function ExamsView({ settings }) {
     setSchedule(prev => {
       const existing = prev[targetDate] || []
       if (existing.find(t => t.id === topic.id)) return prev
-      return { ...prev, [targetDate]: [...existing, { ...topic, subject: topic.subject || selectedSubject }] }
+      return { ...prev, [targetDate]: [...existing, { ...topic, subject: topic.subject || selectedSubject, source: 'manual' }] }
     })
   }
 
@@ -245,127 +242,35 @@ export default function ExamsView({ settings }) {
     toast({ message: 'Agenda de estudo apagada', onUndo: () => setSchedule(previous) })
   }
 
-  function applyAIPlan() {
-    if (!aiPlan) return
-    const examForSelected = exams.find(e => e.subject === selectedSubject && daysUntil(e.date) > 0)
-    setSchedule(prev => {
-      const next = { ...prev }
-      // Build map only from selected subject's topics
-      const topicByName = {}
-      ;(topics[selectedSubject] || []).forEach(t => { topicByName[t.name.toLowerCase().trim()] = t })
-      Object.entries(aiPlan).forEach(([dateStr, topicNames]) => {
-        // Never schedule past the exam date
-        if (examForSelected && dateStr > examForSelected.date) return
-        const toAdd = []
-        topicNames.forEach(name => {
-          const found = topicByName[name.toLowerCase().trim()]
-          if (found && !toAdd.find(t => t.id === found.id)) toAdd.push(found)
-        })
-        if (toAdd.length > 0) {
-          const existing = next[dateStr] || []
-          toAdd.forEach(t => { if (!existing.find(e => e.id === t.id)) existing.push({ ...t, subject: t.subject || selectedSubject }) })
-          next[dateStr] = existing
-        }
-      })
-      return next
-    })
-    setAiPlan(null)
-  }
-
-  async function analyzeWithAI() {
-    const groqKey = localStorage.getItem("groq-key")
-    if (!groqKey) { setAiResult("⚠️ Configura a chave API Groq nas Definições."); return }
-
-    const subTopics = topics[selectedSubject] || []
-    if (!subTopics.length) { setAiResult("⚠️ Adiciona tópicos a esta cadeira primeiro."); return }
-
-    const today = new Date()
-    const todayStr = today.toLocaleDateString("pt-PT")
-    const todayISO = today.toISOString().split("T")[0]
-
-    const exam = exams.find(e => e.subject === selectedSubject && daysUntil(e.date) > 0)
-    const daysLeft = exam ? daysUntil(exam.date) : null
-    const examDateISO = exam ? exam.date : null
-    const examDateFmt = exam ? new Date(exam.date + "T12:00:00").toLocaleDateString("pt-PT") : null
-
-    const sub = subjects.find(s => s.name === selectedSubject)
-    const examHeader = exam
-      ? `**${sub?.emoji || ""} ${selectedSubject}** — ${exam.type} a ${examDateFmt} (daqui a ${daysLeft} dias)\n`
-      : `**${sub?.emoji || ""} ${selectedSubject}** — sem exame registado\n`
-
-    let topicsBlock = ""
-    subTopics.forEach(t => {
-      const conf = CONFIDENCE.find(c => c.id === t.confidence)
-      topicsBlock += `  - ${t.name} [${conf?.label || t.confidence}]`
-      if (t.doubts) topicsBlock += ` — dúvidas: ${t.doubts}`
-      topicsBlock += "\n"
-    })
-
-    const deadlineNote = exam
-      ? `IMPORTANTE: Tens apenas ${daysLeft} dias até ao exame (${examDateISO}). O plano NÃO pode ter datas depois de ${examDateISO}.`
-      : `Não há exame registado. Distribui razoavelmente pelas próximas semanas.`
-
-    const prompt = `Hoje é ${todayStr} (${todayISO}).
-
-TÓPICOS DE ${selectedSubject.toUpperCase()} E AUTO-AVALIAÇÃO:
-${examHeader}
-${topicsBlock}
-${deadlineNote}
-
-Responde em DUAS PARTES:
-
-**PARTE 1 — Análise:**
-Quais os tópicos mais urgentes? Qual a ordem de estudo? Quantas revisões recomendas para cada tópico e porquê (usa repetição espaçada)? Algum conselho específico para os tópicos com pior avaliação?
-
-**PARTE 2 — Plano de calendário:**
-Com base na repetição espaçada, distribui os tópicos por dias específicos entre hoje e o exame.
-Tópicos "Não sei" precisam de 4-5 revisões. "Sei pouco" → 3 revisões. "Sei bem" → 2 revisões. "Sei muito bem" → 1 revisão.
-O espaçamento entre revisões deve aumentar progressivamente (1 dia, 3 dias, 7 dias, etc.).
-${exam ? `Não uses datas depois de ${examDateISO}. Tens apenas ${daysLeft} dias — adapta o número de revisões a esse limite.` : ""}
-
-Retorna o plano como JSON EXATAMENTE neste formato (no final da resposta):
-\`\`\`json
-{
-  "YYYY-MM-DD": ["Nome exacto do tópico 1", "Nome exacto do tópico 2"],
-  "YYYY-MM-DD": ["Nome exacto do tópico 3"]
-}
-\`\`\`
-Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os nomes dos tópicos devem ser EXACTAMENTE iguais aos da lista acima.`
-
-    setAiLoading(true)
-    setAiResult("")
-    setAiPlan(null)
-    setAiMinimized(false)
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${groqKey}` },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: [
-            { role: "system", content: "És uma tutora de estudo para estudantes universitárias. Responde em português de Portugal. Sê prática, usa emojis e segue exactamente o formato pedido." },
-            { role: "user", content: prompt },
-          ],
-          max_tokens: 2000,
-        }),
-      })
-      const data = await res.json()
-      const content = data.choices?.[0]?.message?.content || "Sem resposta."
-      // Extract JSON plan from the response
-      const jsonMatch = content.match(/```json\s*([\s\S]*?)```/)
-      if (jsonMatch) {
-        try {
-          const plan = JSON.parse(jsonMatch[1].trim())
-          setAiPlan(plan)
-        } catch { /* ignore parse errors */ }
-      }
-      // Show text without the JSON block
-      setAiResult(content.replace(/```json[\s\S]*?```/, "").trim())
-    } catch {
-      setAiResult("⚠️ Erro ao contactar a IA.")
-    } finally {
-      setAiLoading(false)
+  function planTopicsWithCode() {
+    const subject = subjects.find(item => item.name === selectedSubject || item.key === selectedSubject)
+    const topicList = topics[selectedSubject] || topics[subject?.key] || topics[subject?.name] || []
+    if (topicList.length === 0) {
+      toast({ message: 'Adiciona tópicos antes de criar um plano.' })
+      return
     }
+
+    const nextExam = exams
+      .filter(item => item.date && item.actualGrade == null
+        && (item.subject === selectedSubject || item.subject === subject?.key)
+        && daysUntil(item.date) >= 0)
+      .sort((a, b) => a.date.localeCompare(b.date))[0]
+    const distribution = distributeTopics({
+      topics: topicList,
+      subject: selectedSubject,
+      subjectKey: subject?.key,
+      today: new Date(),
+      examDate: nextExam?.date,
+      schedule,
+    })
+    setSchedule(distribution.schedule)
+    if (distribution.count === 0) {
+      toast({ message: 'Os tópicos já estão distribuídos no calendário.' })
+      return
+    }
+    toast({
+      message: `${distribution.count} revisões distribuídas por ${distribution.days} dias${nextExam ? ` antes de ${nextExam.subject}` : ''}.`,
+    })
   }
 
   // "A vir" hides closed subjects. O Arquivo mantém TODAS as avaliações passadas
@@ -386,7 +291,7 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
       {/* ── Header ── */}
       <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
-          <h1>🎯 Exames & Estudo</h1>
+          <h1>Exames</h1>
           <p className="subtitle">{exams.length === 0 ? "Nenhum evento registado" : `${exams.length} evento${exams.length !== 1 ? "s" : ""} registado${exams.length !== 1 ? "s" : ""}`}</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -397,7 +302,6 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
       </div>
 
       <ExamTopicsPlan />
-      <QuizImport />
 
       {/* ── Add form ── */}
       {showForm && (
@@ -822,65 +726,17 @@ Usa APENAS datas entre ${todayISO} e ${examDateISO || "o futuro próximo"}. Os n
         </div>
       </div>
 
-      {/* ── AI Study Planner ── */}
+      {/* ── Code-based study planner ── */}
       <div className="card" style={{ marginTop: 14 }}>
         <div className="card-header">
-          <span className="card-title">🤖 Plano de estudo com IA</span>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {aiResult && (
-              <button
-                className="btn btn-ghost"
-                style={{ padding: "4px 8px" }}
-                onClick={() => setAiMinimized(v => !v)}
-                title={aiMinimized ? "Expandir" : "Minimizar"}
-              >
-                {aiMinimized ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-              </button>
-            )}
-            <button
-              className="btn btn-primary"
-              style={{ fontSize: "var(--t-caption)", padding: "6px 14px" }}
-              onClick={analyzeWithAI}
-              disabled={aiLoading}
-            >
-              {aiLoading ? "⏳ A analisar..." : "✨ Analisar"}
-            </button>
-          </div>
+          <span className="card-title">Plano de estudo por repetição espaçada</span>
+          <button className="btn btn-primary" style={{ fontSize: 'var(--t-caption)', padding: '6px 14px' }}
+            onClick={planTopicsWithCode}>
+            Distribuir tópicos
+          </button>
         </div>
-
-        {!aiMinimized && (
-          <>
-            {aiResult ? (
-              <div className="card-body">
-                <p style={{ fontSize: "var(--t-body)", color: "var(--gray-700)", lineHeight: 1.75, whiteSpace: "pre-wrap" }}>{aiResult}</p>
-                {aiPlan && Object.keys(aiPlan).length > 0 && (
-                  <div style={{
-                    marginTop: 14, padding: "12px 14px",
-                    background: "var(--rose-50)", border: "1.5px solid var(--rose-200)",
-                    borderRadius: "var(--r)", display: "flex", alignItems: "center", gap: 12,
-                  }}>
-                    <div style={{ flex: 1 }}>
-                      <p style={{ fontWeight: 700, fontSize: "var(--t-body)", color: "var(--rose-600)", marginBottom: 2 }}>
-                        <CalendarEmoji /> Plano de calendário pronto
-                      </p>
-                      <p style={{ fontSize: "var(--t-caption)", color: "var(--rose-400)" }}>
-                        {Object.values(aiPlan).reduce((a, v) => a + v.length, 0)} sessões distribuídas por {Object.keys(aiPlan).length} dias
-                      </p>
-                    </div>
-                    <button
-                      className="btn btn-primary"
-                      style={{ fontSize: "var(--t-body)", flexShrink: 0 }}
-                      onClick={applyAIPlan}
-                    >
-                      Aplicar ao calendário
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </>
-        )}
       </div>
+      <QuizImport />
 
     </div>
   )

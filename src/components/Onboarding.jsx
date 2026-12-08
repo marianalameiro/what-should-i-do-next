@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { Plus, X, ChevronRight, ChevronLeft } from 'lucide-react'
 
 const COLORS = [
-  { color: '#f9a8d4', textColor: '#9d174d' },
-  { color: '#c4b5fd', textColor: '#5b21b6' },
-  { color: '#fdba74', textColor: '#92400e' },
-  { color: '#86efac', textColor: '#14532d' },
-  { color: '#93c5fd', textColor: '#1e3a8a' },
-  { color: '#fde68a', textColor: '#92400e' },
-  { color: '#a5f3fc', textColor: '#164e63' },
-  { color: '#d9f99d', textColor: '#365314' },
+  { color: '#a8c2d8', textColor: '#2e4b66' },
+  { color: '#b8c9b3', textColor: '#36503a' },
+  { color: '#e1c49a', textColor: '#684c25' },
+  { color: '#c2bbd4', textColor: '#514865' },
+  { color: '#d4aaa0', textColor: '#65423b' },
+  { color: '#a8c9c4', textColor: '#2f5853' },
+  { color: '#c8cbc5', textColor: '#464a44' },
+  { color: '#ded2a6', textColor: '#625520' },
 ]
 
 const EMOJIS = ['📚','🧠','🧬','📐','🎨','💻','🔬','📝','🎯','🌍','💡','🎵','⚡','🌱','🏛️','🔭']
@@ -50,7 +50,9 @@ export default function Onboarding({ onComplete }) {
     year: '',
     course: '',
     userType: 'student',
-    appName: 'what should I do next?',
+    subjectLabel: 'Cadeira',
+    subjectLabelPlural: 'Cadeiras',
+    appName: 'what next?',
     theme: 'light',
     subjects: [],
     schedule: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] },
@@ -70,6 +72,9 @@ export default function Onboarding({ onComplete }) {
   const [newExam, setNewExam] = useState({ subject: '', date: '', type: 'Exame' })
 
   const setField = (key, val) => setForm(p => ({ ...p, [key]: val }))
+  const stepLabels = [STEPS[0], form.subjectLabelPlural || STEPS[1], STEPS[2], STEPS[3]]
+  const subjectWord = form.subjectLabel || 'Cadeira'
+  const subjectWordPlural = form.subjectLabelPlural || `${subjectWord}s`
 
   const addSubjectManual = () => {
     if (!newSubject.name.trim()) return
@@ -138,7 +143,7 @@ export default function Onboarding({ onComplete }) {
 
         {/* Progress */}
         <div style={{ display: 'flex', gap: 6, marginBottom: 32, justifyContent: 'center' }}>
-          {STEPS.map((s, i) => (
+          {stepLabels.map((s, i) => (
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <div style={{
                 width: 28, height: 28, borderRadius: '50%',
@@ -172,27 +177,77 @@ export default function Onboarding({ onComplete }) {
               </div>
 
               <div style={{ marginBottom: 16 }}>
-                <label style={labelStyle}>Ano do curso</label>
+                <label style={labelStyle}>Como queres usar a app?</label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {YEARS.map(y => (
-                    <button key={y} onClick={() => setField('year', y)} style={{
+                  {[
+                    ['student', 'Estudante'],
+                    ['professional', 'Profissional'],
+                    ['self_taught', 'Autodidata'],
+                  ].map(([value, label]) => (
+                    <button key={value} onClick={() => setForm(previous => {
+                      const defaultTerms = {
+                        student: ['Cadeira', 'Cadeiras'],
+                        professional: ['Área', 'Áreas'],
+                        self_taught: ['Tema', 'Temas'],
+                      }
+                      const [singular, plural] = defaultTerms[value]
+                      return {
+                        ...previous,
+                        userType: value,
+                        subjectLabel: previous.subjectLabel === 'Cadeira' || previous.subjectLabel === 'Área' || previous.subjectLabel === 'Tema' ? singular : previous.subjectLabel,
+                        subjectLabelPlural: previous.subjectLabelPlural === 'Cadeiras' || previous.subjectLabelPlural === 'Áreas' || previous.subjectLabelPlural === 'Temas' ? plural : previous.subjectLabelPlural,
+                      }
+                    })} style={{
                       padding: '8px 14px', borderRadius: 50, fontFamily: 'inherit', fontWeight: 700,
                       fontSize: 'var(--t-body)', cursor: 'pointer',
-                      border: `2px solid ${form.year === y ? 'var(--rose-400)' : 'var(--gray-200)'}`,
-                      background: form.year === y ? 'var(--rose-50)' : 'var(--white)',
-                      color: form.year === y ? 'var(--rose-400)' : 'var(--gray-500)',
-                    }}>{y}</button>
+                      border: `2px solid ${form.userType === value ? 'var(--rose-400)' : 'var(--gray-200)'}`,
+                      background: form.userType === value ? 'var(--rose-50)' : 'var(--white)',
+                      color: form.userType === value ? 'var(--rose-400)' : 'var(--gray-500)',
+                    }}>{label}</button>
                   ))}
                 </div>
               </div>
 
-              <div>
-                <label style={labelStyle}>Que curso? <span style={{ fontWeight: 400, opacity: 0.6 }}>(opcional)</span></label>
+              {form.userType === 'student' && (
+                <div style={{ marginBottom: 16 }}>
+                  <label style={labelStyle}>Ano do curso</label>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {YEARS.map(y => (
+                      <button key={y} onClick={() => setField('year', y)} style={{
+                        padding: '8px 14px', borderRadius: 50, fontFamily: 'inherit', fontWeight: 700,
+                        fontSize: 'var(--t-body)', cursor: 'pointer',
+                        border: `2px solid ${form.year === y ? 'var(--rose-400)' : 'var(--gray-200)'}`,
+                        background: form.year === y ? 'var(--rose-50)' : 'var(--white)',
+                        color: form.year === y ? 'var(--rose-400)' : 'var(--gray-500)',
+                      }}>{y}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginBottom: 16 }}>
+                <label style={labelStyle}>
+                  {form.userType === 'student' ? 'Que curso?' : form.userType === 'professional' ? 'Área profissional' : 'O que queres aprender?'}
+                  <span style={{ fontWeight: 400, opacity: 0.6 }}> (opcional)</span>
+                </label>
                 <input
                   type="text" style={inputStyle}
-                  placeholder="Ex: Engenharia Informática, Medicina..."
+                  placeholder={form.userType === 'student' ? 'Ex: Engenharia Informática, Medicina...' : form.userType === 'professional' ? 'Ex: Design, Gestão, Saúde...' : 'Ex: Programação, fotografia, línguas...'}
                   value={form.course} onChange={e => setField('course', e.target.value)}
                 />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={labelStyle}>Como chamas a cada matéria?</label>
+                  <input type="text" style={inputStyle} value={form.subjectLabel}
+                    onChange={e => setField('subjectLabel', e.target.value)} placeholder="Cadeira" />
+                </div>
+                <div>
+                  <label style={labelStyle}>E no plural?</label>
+                  <input type="text" style={inputStyle} value={form.subjectLabelPlural}
+                    onChange={e => setField('subjectLabelPlural', e.target.value)} placeholder="Cadeiras" />
+                </div>
               </div>
             </div>
           )}
@@ -200,7 +255,7 @@ export default function Onboarding({ onComplete }) {
           {/* ── STEP 1: Cadeiras ── */}
           {step === 1 && (
             <div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--gray-900)', marginBottom: 4 }}>Cadeiras deste semestre 📚</h2>
+              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--gray-900)', marginBottom: 4 }}>{subjectWordPlural} 📚</h2>
               <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)', marginBottom: 20 }}>
                 Cola a lista ou adiciona uma a uma.
               </p>
@@ -285,7 +340,7 @@ export default function Onboarding({ onComplete }) {
                   ) : (
                     <div style={{ display: 'flex', gap: 8, marginTop: form.subjects.length ? 8 : 0 }}>
                       <button className="btn btn-secondary" onClick={() => setShowSubjectForm(true)} style={{ flex: 1, justifyContent: 'center' }}>
-                        <Plus size={14} /> Adicionar cadeira
+                        <Plus size={14} /> Adicionar {subjectWord.toLowerCase()}
                       </button>
                       {form.subjects.length > 0 && (
                         <button className="btn btn-ghost" onClick={() => { setPasteMode(true); setPasteText('') }}>
@@ -335,7 +390,7 @@ export default function Onboarding({ onComplete }) {
               {/* Add exam form */}
               <div style={{ background: 'var(--gray-50)', border: '1px solid var(--gray-200)', borderRadius: 'var(--r)', padding: 16 }}>
                 <div style={{ marginBottom: 10 }}>
-                  <label style={labelStyle}>Cadeira</label>
+                  <label style={labelStyle}>{subjectWord}</label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {form.subjects.map(s => (
                       <button key={s.key} onClick={() => setNewExam(p => ({ ...p, subject: s.name }))} style={{
@@ -399,7 +454,7 @@ export default function Onboarding({ onComplete }) {
                 <div style={{ background: 'var(--gray-50)', border: '1px solid var(--gray-100)', borderRadius: 'var(--r)', padding: '12px 16px', marginBottom: 20 }}>
                   {form.subjects.length > 0 && (
                     <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-600)', marginBottom: exams.length ? 4 : 0 }}>
-                      <strong>{form.subjects.length}</strong> cadeira{form.subjects.length !== 1 ? 's' : ''}: {form.subjects.map(s => s.emoji + ' ' + s.name).join(', ')}
+                      <strong>{form.subjects.length}</strong> {subjectWordPlural.toLowerCase()}: {form.subjects.map(s => s.emoji + ' ' + s.name).join(', ')}
                     </p>
                   )}
                   {exams.length > 0 && (

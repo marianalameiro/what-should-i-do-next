@@ -3,10 +3,17 @@ import { useState, useEffect } from 'react'
 const DEFAULT_SETTINGS = {
   name: '',
   userType: 'student',
-  appName: 'what should I do next?',
+  subjectLabel: 'Cadeira',
+  subjectLabelPlural: 'Cadeiras',
+  appName: 'what next?',
   theme: 'light',
+  accentH: 215,
+  accentS: '48%',
+  accentL: '50%',
   subjects: [],
   schedule: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] },
+  weeklyAreaHours: {},
+  protectedDay: null,
   hoursGoal: 100,
   periodStart: new Date().toISOString().split('T')[0],
   periodEnd: new Date(Date.now() + 120 * 86400000).toISOString().split('T')[0],
@@ -15,9 +22,12 @@ const DEFAULT_SETTINGS = {
   sleepTime: '23:00',
   classTimes: [],
   notifications: {
-    studyProgress: true,
-    longBreak: true,
-    examDay: true,
+    morningReminder: true,
+    deadlines: true,
+    endOfDay: true,
+    morningTime: '08:00',
+    deadlinesTime: '09:00',
+    endOfDayTime: '20:00',
   },
   sidebarCompact: false,
 }
@@ -33,7 +43,18 @@ export const AREA_MODULES = ['tasks', 'notes', 'topics', 'hours', 'deadlines', '
 
 function normalizeSettings(raw) {
   const next = { ...DEFAULT_SETTINGS, ...(raw || {}) }
+  next.accentH = 215
+  next.accentS = '48%'
+  next.accentL = '50%'
   next.subjects = Array.isArray(raw?.subjects) ? raw.subjects : DEFAULT_SETTINGS.subjects
+  next.weeklyAreaHours = raw?.weeklyAreaHours && typeof raw.weeklyAreaHours === 'object' && !Array.isArray(raw.weeklyAreaHours)
+    ? raw.weeklyAreaHours
+    : {}
+  next.protectedDay = raw?.protectedDay == null || raw.protectedDay === ''
+    ? null
+    : [0, 1, 2, 3, 4, 5, 6].includes(Number(raw.protectedDay))
+      ? Number(raw.protectedDay)
+      : null
   next.classTimes = Array.isArray(raw?.classTimes) ? raw.classTimes : DEFAULT_SETTINGS.classTimes
   next.subjects = next.subjects.map(sub => ({ type: 'study', modules: [...AREA_MODULES], ...sub }))
   next.schedule = {
@@ -49,6 +70,7 @@ function normalizeSettings(raw) {
     ...DEFAULT_SETTINGS.notifications,
     ...(raw?.notifications || {}),
   }
+  if (!['student', 'professional', 'self_taught'].includes(next.userType)) next.userType = 'student'
   // Campos de email já removidos: nunca voltam, venham do disco ou da cloud
   Object.keys(next).forEach(k => { if (/^smtp/i.test(k)) delete next[k] })
   return next

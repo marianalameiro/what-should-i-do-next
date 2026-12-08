@@ -3,7 +3,7 @@ import { addToInbox } from './utils/inbox'
 import { getAssessmentTypeNames } from './utils/deadlineTypes'
 import TopicsCovered, { loadTopics } from './components/TopicsCovered'
 import MoodPicker from './components/MoodPicker'
-import { useState, useEffect, useRef, Component, lazy, Suspense } from "react"
+import { useState, useEffect, useRef, Component, Fragment, lazy, Suspense } from "react"
 
 class ErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null } }
@@ -23,7 +23,7 @@ class ErrorBoundary extends Component {
     return this.props.children
   }
 }
-import { BookOpen, ListTodo, CalendarDays, Target, Timer, BarChart3, Settings, LogOut, ChevronLeft, ChevronRight, Kanban } from 'lucide-react'
+import { BookOpen, ListTodo, CalendarDays, Target, Timer, Settings, LogOut, ChevronLeft, ChevronRight, Kanban, Compass, Plus } from 'lucide-react'
 import { supabase } from "./lib/supabase"
 import { startCloudSync, stopCloudSync } from "./lib/cloudSync"
 import { useUserSettings } from "./hooks/useUserSettings"
@@ -41,15 +41,17 @@ const ExamsView     = lazy(() => import("./components/ExamsView"))
 const BalancoPage   = lazy(() => import("./components/BalancoPage"))
 const SchedulePage  = lazy(() => import("./components/SchedulePage"))
 const BoardsPage    = lazy(() => import("./components/BoardsPage"))
+const FutureReviewPage = lazy(() => import("./components/FutureReviewPage"))
 
 const TABS = [
-  { id: "dashboard", icon: BookOpen,     label: "Diário de Bordo", emoji: "🏠" },
-  { id: "today",     icon: ListTodo,     label: "Hoje",            emoji: "📋" },
-  { id: "schedule",  icon: CalendarDays, label: "Horário",         emoji: <CalendarEmoji /> },
-  { id: "exams",     icon: Target,       label: "Exames",          emoji: "🎯" },
-  { id: "hours",     icon: Timer,        label: "Balanço",           emoji: "⏱️" },
-  { id: "boards",    icon: Kanban,       label: "Quadros",         emoji: "🗂️" },
-  { id: "settings",  icon: Settings,     label: "Definições",      emoji: "⚙️" },
+  { id: "dashboard", section: "Dia",       icon: BookOpen,     label: "Diário de Bordo", emoji: "🏠" },
+  { id: "today",     section: "Dia",       icon: ListTodo,     label: "Hoje",            emoji: "📋" },
+  { id: "schedule",  section: "Planeamento", icon: CalendarDays, label: "Horário",      emoji: <CalendarEmoji /> },
+  { id: "exams",     section: "Planeamento", icon: Target,       label: "Exames",        emoji: "🎯" },
+  { id: "future",    section: "Organização", icon: Compass,    label: "Futuro",           emoji: "🧭" },
+  { id: "boards",    section: "Organização", icon: Kanban,     label: "Quadros",          emoji: "🗂️" },
+  { id: "hours",     section: "Progresso", icon: Timer,        label: "Balanço",          emoji: "⏱️" },
+  { id: "settings",  section: "Preferências", icon: Settings,  label: "Definições",       emoji: "⚙️" },
 ]
 
 
@@ -166,10 +168,38 @@ function QuickLogModal({ onClose, settings }) {
 function CommandPalette({ onClose, onNavigate }) {
   const [query, setQuery] = useState('')
   const [sel, setSel] = useState(0)
+  const [captureError, setCaptureError] = useState('')
   const inputRef = useRef(null)
   useEffect(() => { inputRef.current?.focus() }, [])
 
   const navItems = TABS.map(t => ({ ...t, type: 'nav', action: () => onNavigate(t.id) }))
+  const addTodayTask = (text) => {
+    const raw = localStorage.getItem('extra-tasks')
+    const tasks = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(tasks)) throw new Error('A lista de tarefas de hoje não é válida.')
+    const today = new Date()
+    tasks.push({
+      id: `extra-${Date.now()}`,
+      label: text.trim(),
+      isExtra: true,
+      emoji: null,
+      mins: null,
+      recurrence: null,
+      createdDow: today.getDay(),
+      createdDate: today.toDateString(),
+    })
+    localStorage.setItem('extra-tasks', JSON.stringify(tasks))
+  }
+  const captureToday = (text) => {
+    try {
+      addTodayTask(text)
+      onNavigate('today')
+      return true
+    } catch (error) {
+      setCaptureError(error.message || 'Não foi possível adicionar a tarefa a Hoje.')
+      return false
+    }
+  }
 
   const searchItems = (() => {
     if (!query.trim()) return []
@@ -207,6 +237,47 @@ function CommandPalette({ onClose, onNavigate }) {
           },
         })))
     } catch {}
+    try {
+      const settings = readLSObject('user-settings')
+      const today = new Date()
+      const todayStr = today.toDateString()
+      const done = readLSObject(`tasks-${todayStr}`)
+      const subjectNames = Object.fromEntries((settings.subjects || []).map(subject => [subject.key, subject.name]))
+      getTasksForDay(today.getDay(), settings).forEach(group => {
+        group.tasks
+          .filter(task => (task.label || '').toLowerCase().includes(q) || (subjectNames[group.subjectKey] || '').toLowerCase().includes(q))
+          .forEach(task => results.push({
+            id: `today-task-${task.id}`,
+            emoji: done[task.id] ? '✅' : '☐',
+            type: 'task',
+            label: task.label,
+            sub: `${subjectNames[group.subjectKey] || ''} · Hoje`,
+            action: () => onNavigate('today'),
+          }))
+      })
+      readLSArray('extra-tasks').filter(task => {
+        if (task.recurrence === 'daily') return true
+        if (task.recurrence === 'weekly') return task.createdDow === today.getDay()
+        let rawDate = task.createdDate
+        if (!rawDate) {
+          const timestamp = parseInt(String(task.id || '').replace('extra-', ''), 10)
+          if (Number.isFinite(timestamp) && timestamp > 1e12) rawDate = new Date(timestamp).toDateString()
+        }
+        if (!rawDate) return true
+        const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+          ? new Date(`${rawDate}T12:00:00`)
+          : new Date(rawDate)
+        return !Number.isNaN(parsedDate.getTime()) && parsedDate.toDateString() === todayStr
+      }).filter(task => (task.label || '').toLowerCase().includes(q))
+        .forEach(task => results.push({
+          id: `today-extra-${task.id}`,
+          emoji: done[task.id] ? '✅' : '☐',
+          type: 'task',
+          label: task.label,
+          sub: 'Tarefa extra · Hoje',
+          action: () => onNavigate('today'),
+        }))
+    } catch {}
     return results
   })()
 
@@ -214,6 +285,7 @@ function CommandPalette({ onClose, onNavigate }) {
     ? [
         ...navItems.filter(i => i.label.toLowerCase().includes(query.toLowerCase())),
         ...searchItems,
+        { id: 'today-add', emoji: '☀️', type: 'capture', label: 'Adicionar tarefa a Hoje', sub: query.trim(), action: () => captureToday(query) },
         { id: 'inbox-add', emoji: '📥', type: 'inbox', label: 'Guardar na caixa de entrada', sub: query.trim(), action: () => addToInbox(query) },
       ]
     : navItems
@@ -224,10 +296,12 @@ function CommandPalette({ onClose, onNavigate }) {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(s + 1, filtered.length - 1)) }
     if (e.key === 'ArrowUp')   { e.preventDefault(); setSel(s => Math.max(s - 1, 0)) }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && query.trim()) { e.preventDefault(); addToInbox(query); onClose(); return }
-    if (e.key === 'Enter' && filtered[sel]) { filtered[sel].action(); onClose() }
+    if (e.key === 'Enter' && filtered[sel]) {
+      if (filtered[sel].action() !== false) onClose()
+    }
   }
 
-  const TYPE_LABEL = { nav: 'Páginas', session: 'Sessões', exam: 'Exames', inbox: 'Captura rápida', card: 'Cartões' }
+  const TYPE_LABEL = { nav: 'Páginas', task: 'Tarefas de hoje', session: 'Sessões', exam: 'Exames', inbox: 'Captura rápida', capture: 'Captura rápida', card: 'Cartões' }
 
   return (
     <div
@@ -250,6 +324,7 @@ function CommandPalette({ onClose, onNavigate }) {
           />
           <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 700 }}>ESC</span>
         </div>
+        {captureError && <p role="alert" style={{ padding: '8px 16px', color: 'var(--red-500)', fontSize: 'var(--t-caption)' }}>{captureError}</p>}
         <div style={{ maxHeight: 360, overflowY: 'auto' }}>
           {filtered.length === 0 ? (
             <p style={{ padding: '20px 16px', color: 'var(--gray-400)', fontSize: 'var(--t-body)', textAlign: 'center' }}>Nenhum resultado para "{query}"</p>
@@ -268,7 +343,7 @@ function CommandPalette({ onClose, onNavigate }) {
               els.push(
                 <button
                   key={item.id}
-                  onClick={() => { item.action(); onClose() }}
+                  onClick={() => { if (item.action() !== false) onClose() }}
                   style={{
                     width: '100%', padding: '9px 16px', border: 'none', textAlign: 'left',
                     background: i === sel ? 'var(--pink-50)' : 'transparent',
@@ -454,12 +529,6 @@ export default function App() {
     if (!settings) return
 
     document.documentElement.setAttribute("data-theme", settings.theme || "light")
-
-    if (settings.accentH) {
-      document.documentElement.style.setProperty("--accent-h", settings.accentH)
-      document.documentElement.style.setProperty("--accent-s", settings.accentS || "52%")
-      document.documentElement.style.setProperty("--accent-l", settings.accentL || "56%")
-    }
   }, [settings])
 
   // ───────── Electron drag window
@@ -622,12 +691,14 @@ export default function App() {
     function getNotifSettings() {
       try {
         const s = readLSObject('user-settings')
-        return { wakeHour: parseInt((s.wakeTime || '08:00').split(':')[0], 10),
-                 sleepHour: parseInt((s.sleepTime || '23:00').split(':')[0], 10),
-                 n: { studyProgress: true, streakRisk: true, weeklyReview: true, longBreak: true, examDay: true,
-                      morningReminder: true, dailyGoal: true, neglectedSubject: true, midWeekGoal: true,
-                      ...s.notifications } }
-      } catch { return { wakeHour: 8, sleepHour: 23, n: { studyProgress:true,streakRisk:true,weeklyReview:true,longBreak:true,examDay:true,morningReminder:true,dailyGoal:true,neglectedSubject:true,midWeekGoal:true } } }
+        return { n: {
+          morningReminder: true, deadlines: true, endOfDay: true,
+          morningTime: '08:00', deadlinesTime: '09:00', endOfDayTime: '20:00',
+          ...s.notifications,
+        } }
+      } catch {
+        return { n: { morningReminder: true, deadlines: true, endOfDay: true, morningTime: '08:00', deadlinesTime: '09:00', endOfDayTime: '20:00' } }
+      }
     }
 
     function getTodayStats() {
@@ -751,8 +822,6 @@ export default function App() {
 
     // ── Morning reminder (at wake hour) ─────────────────────────────────────
     function checkMorningReminder(h, todayStr) {
-      const { wakeHour } = getNotifSettings()
-      if (h !== wakeHour) return
       const key = `morning-reminder-${todayStr}`
       if (localStorage.getItem(key)) return
       localStorage.setItem(key, '1')
@@ -772,6 +841,33 @@ export default function App() {
           notify('🌅 Bom dia!', msgs[new Date().getDay() % msgs.length])
         }
       } catch {}
+    }
+
+    function checkDeadlineReminder(todayStr) {
+      const key = `deadlines-reminder-${todayStr}`
+      if (localStorage.getItem(key)) return
+      const today = new Date(); today.setHours(0, 0, 0, 0)
+      const settings = readLSObject('user-settings')
+      const closedNames = new Set((settings.subjects || []).filter(subject => subject.closed).map(subject => subject.name))
+      const upcoming = readLSArray('exams')
+        .filter(item => item.date && !closedNames.has(item.subject))
+        .map(item => ({ ...item, days: Math.round((new Date(`${item.date}T12:00:00`) - today) / 86400000) }))
+        .filter(item => item.days >= 0 && item.days <= 7)
+        .sort((a, b) => a.days - b.days)
+      if (upcoming.length === 0) return
+      localStorage.setItem(key, '1')
+      const next = upcoming[0]
+      const when = next.days === 0 ? 'hoje' : next.days === 1 ? 'amanhã' : `daqui a ${next.days} dias`
+      notify(`📅 Prazo ${when}`, `${next.type || 'Evento'} de ${next.subject}${upcoming.length > 1 ? ` · mais ${upcoming.length - 1} prazo${upcoming.length === 2 ? '' : 's'} esta semana` : ''}`)
+    }
+
+    function checkEndOfDay(todayStr, hours) {
+      const key = `end-of-day-reminder-${todayStr}`
+      if (localStorage.getItem(key)) return
+      localStorage.setItem(key, '1')
+      notify('🌙 Fim do dia', hours > 0
+        ? `Registaste ${hours.toFixed(1)}h de estudo hoje. Está na hora de descansar.`
+        : 'Ainda não há sessões registadas hoje. Podes registar o que estudaste ou fechar o dia.')
     }
 
     // ── Daily goal reached ──────────────────────────────────────────────────
@@ -827,23 +923,13 @@ export default function App() {
     // ── Main check loop ──────────────────────────────────────────────────────
     function checkAll() {
       const now = new Date()
-      const h = now.getHours()
       const todayStr = now.toDateString()
-      const { wakeHour, sleepHour, n } = getNotifSettings()
-
-      // Exam check always runs once per day at wake
-      if (n.examDay) checkExams(todayStr)
-
-      if (h < wakeHour || h >= sleepHour) return
-
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      const { n } = getNotifSettings()
       const stats = getTodayStats()
-      if (n.studyProgress)    checkStudyProgress(h, todayStr, stats)
-      if (n.longBreak)        checkLongBreak(todayStr)
-      if (n.longBreak)        checkLongSession(todayStr)
-      if (n.morningReminder)  checkMorningReminder(h, todayStr)
-      if (n.dailyGoal)        checkDailyGoalReached(todayStr, stats)
-      if (n.neglectedSubject) checkNeglectedSubject(h, todayStr)
-      if (n.midWeekGoal)      checkMidWeekGoal(h, todayStr)
+      if (n.morningReminder && hhmm === n.morningTime) checkMorningReminder(now.getHours(), todayStr)
+      if (n.deadlines && hhmm === n.deadlinesTime) checkDeadlineReminder(todayStr)
+      if (n.endOfDay && hhmm === n.endOfDayTime) checkEndOfDay(todayStr, stats.hours)
     }
 
     let interval
@@ -1037,16 +1123,6 @@ export default function App() {
     return <Onboarding onComplete={handleOnboardingComplete} />
   }
 
-  const today = new Date()
-
-  const dateLabel = today.toLocaleDateString("pt-PT", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  })
-
-  const appName = settings?.appName || "what should I do next?"
-
   return (
     <div className="app-shell">
       {cmdOpen && (
@@ -1079,43 +1155,38 @@ export default function App() {
       >
         <div className="drag-region" />
 
-        {!settings?.sidebarCompact && (
-          <div className="sidebar-brand">
-            <p className="sidebar-brand-name">{appName}</p>
-            <p className="sidebar-brand-date">{dateLabel}</p>
-          </div>
-        )}
-
-        <button
-          onClick={() => setQuickLog(true)}
-          style={{
-            margin: settings?.sidebarCompact ? '0 10px 6px' : '0 10px 10px',
-            padding: settings?.sidebarCompact ? '10px 0' : '9px 10px',
-            background: 'var(--rose-400)', border: 'none',
-            borderRadius: 'var(--r)', cursor: 'pointer', fontFamily: 'inherit',
-            display: 'flex', alignItems: 'center',
-            justifyContent: settings?.sidebarCompact ? 'center' : 'flex-start',
-            gap: 8, color: '#fff', fontSize: 'var(--t-body)', fontWeight: 700,
-            width: 'calc(100% - 20px)',
-          }}
-          title="Registar sessão de estudo"
-        >
-          <span style={{ fontSize: '1rem', lineHeight: 1 }}>+</span>
-          {!settings?.sidebarCompact && 'Registar horas'}
-        </button>
+        <div className={`sidebar-top ${settings?.sidebarCompact ? 'is-compact' : ''}`}>
+          {!settings?.sidebarCompact && (
+            <div className="sidebar-brand">
+              <p className="sidebar-brand-name">what next?</p>
+            </div>
+          )}
+          <button
+            className="sidebar-capture"
+            onClick={() => setQuickLog(true)}
+            title="Registar sessão de estudo"
+            aria-label="Registar sessão de estudo"
+          >
+            <Plus size={15} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        </div>
 
         <nav className="sidebar-nav">
-          {TABS.map((t) => (
+          {TABS.map((t, i) => (
+            <Fragment key={t.id}>
+            {(i === 0 || TABS[i - 1].section !== t.section) && !settings?.sidebarCompact && (
+              <p className="sidebar-section">{t.section}</p>
+            )}
             <button
-              key={t.id}
               className={`nav-btn ${tab === t.id ? "active" : ""}`}
               onClick={() => setTab(t.id)}
               title={settings?.sidebarCompact ? t.label : undefined}
               style={settings?.sidebarCompact ? { justifyContent: 'center', padding: '10px 0' } : undefined}
             >
-              <span style={{ fontSize: '1rem', lineHeight: 1, flexShrink: 0 }}>{t.emoji}</span>
+              <span className="nav-icon"><t.icon size={17} strokeWidth={1.8} /></span>
               {!settings?.sidebarCompact && t.label}
             </button>
+            </Fragment>
           ))}
         </nav>
 
@@ -1256,7 +1327,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main-content fade-in" key={tab}>
+      <main className={`main-content fade-in${tab === 'settings' ? ' settings-open' : ''}`} key={tab}>
         <ErrorBoundary key={tab}>
           <Suspense fallback={
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200 }}>
@@ -1288,9 +1359,10 @@ export default function App() {
                   )}
                   {tab === "exams" && <ExamsView settings={settings} />}
                   {tab === "hours" && <BalancoPage settings={settings} onOpenCadeira={setActiveSubjectKey} />}
-                  {tab === "stats" && <BalancoPage settings={settings} onOpenCadeira={setActiveSubjectKey} initial="stats" />}
+                  {tab === "stats" && <BalancoPage settings={settings} onOpenCadeira={setActiveSubjectKey} />}
                   {tab === "settings" && <SettingsPage settings={settings} setSettings={setSettings} />}
                   {tab === "boards" && <BoardsPage settings={settings} />}
+                  {tab === "future" && <FutureReviewPage />}
                 </>
               )}
             </>
@@ -1306,7 +1378,7 @@ export default function App() {
             className={`mobile-nav-btn ${tab === t.id ? 'active' : ''}`}
             onClick={() => setTab(t.id)}
           >
-            <span className="mobile-nav-emoji">{typeof t.emoji === 'string' ? t.emoji : <CalendarEmoji />}</span>
+            <span className="mobile-nav-icon"><t.icon size={17} strokeWidth={1.8} /></span>
             <span className="mobile-nav-label">{TABS.find(x => x.id === t.id)?.label || t.label || t.id}</span>
           </button>
         ))}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { resolveNotebookEntry, weeklyQuizStats } from '../lib/quizImport'
+import { getSubjectLabel } from '../utils/subjectLabels'
 
 // Caderno de erros de uma cadeira (para a página da cadeira).
 export function ErrorNotebook({ subjectKey }) {
@@ -27,25 +28,47 @@ export function ErrorNotebook({ subjectKey }) {
   )
 }
 
-// Quizzes e matérias onde mais erras nos últimos 7 dias (para o resumo semanal).
-export function WeeklyQuizStats() {
-  const s = weeklyQuizStats()
-  if (s.quizzes === 0) return null
-  const pct = s.done ? Math.round(s.correct / s.done * 100) : 0
+// Alarga o período de análise se não houver erros frequentes recentes para a matéria.
+export function WeeklyQuizStats({ settings }) {
+  const subjects = (settings?.subjects || []).filter(subject => !subject.closed)
+  const [selectedKey, setSelectedKey] = useState(subjects[0]?.key || '')
+  const selected = subjects.find(subject => subject.key === selectedKey) || subjects[0]
+  if (!selected) return null
+  const ranges = [7, 14, 30].map(days => ({ days, stats: weeklyQuizStats(new Date(), days) }))
+  const selectedRange = ranges.find(({ stats }) => stats.worst.some(topic => topic.subject?.key === selected.key)) || ranges[2]
+  const { days, stats: s } = selectedRange
+  const worst = s.worst.filter(topic => topic.subject?.key === selected.key).slice(0, 5)
   return (
-    <div style={{ margin: '0 0 20px' }}>
-      <p style={{ fontSize: 'var(--t-caption)', fontWeight: 600, color: 'var(--gray-500)', margin: '0 0 6px' }}>
-        Quizzes da semana · {s.quizzes} · {s.correct}/{s.done} certas ({pct}%)
-      </p>
-      {s.worst.length > 0 && <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '0 0 4px' }}>Onde mais erras:</p>}
-      {s.worst.map(t => (
-        <div key={`${t.subject?.key}-${t.name}`} style={{ display: 'flex', gap: 10, padding: '5px 0', borderBottom: '1px solid var(--gray-100)' }}>
-          <span style={{ flex: 1, fontSize: 'var(--t-body)', color: 'var(--gray-800)' }}>
-            {t.subject?.emoji} {t.name}<span style={{ color: 'var(--gray-400)' }}> · {t.subject?.name}</span>
-          </span>
-          <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)' }}>{t.correct}/{t.done} certas</span>
+    <div className="card" style={{ marginBottom: 20 }}>
+      <div className="card-header" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 12 }}>
+        <span className="card-title">Onde mais erras · últimos {days} dias</span>
+        <div role="tablist" aria-label={getSubjectLabel(settings, 2)} style={{ display: 'flex', gap: 6, overflowX: 'auto', width: '100%', paddingBottom: 2 }}>
+          {subjects.map(subject => (
+            <button key={subject.key} role="tab" aria-selected={selected.key === subject.key}
+              onClick={() => setSelectedKey(subject.key)}
+              style={{
+                flexShrink: 0, border: `1px solid ${selected.key === subject.key ? subject.color : 'var(--gray-200)'}`,
+                borderRadius: 999, background: selected.key === subject.key ? `${subject.color}30` : 'var(--white)',
+                color: selected.key === subject.key ? subject.textColor : 'var(--gray-500)',
+                fontFamily: 'inherit', fontSize: 'var(--t-caption)', fontWeight: 700, padding: '5px 10px', cursor: 'pointer',
+              }}>
+              {subject.emoji} {subject.name}
+            </button>
+          ))}
         </div>
-      ))}
+      </div>
+      <div className="card-body">
+        {s.quizzes === 0 ? (
+          <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: 0 }}>Ainda não há quizzes registados nos últimos {days} dias.</p>
+        ) : worst.length === 0 ? (
+          <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: 0 }}>Sem erros frequentes em {selected.name} nos últimos {days} dias.</p>
+        ) : worst.map(topic => (
+          <div key={`${topic.subject?.key}-${topic.name}`} style={{ display: 'flex', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--gray-100)' }}>
+            <span style={{ flex: 1, fontSize: 'var(--t-body)', color: 'var(--gray-800)' }}>{topic.name}</span>
+            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)' }}>{topic.correct}/{topic.done} certas</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

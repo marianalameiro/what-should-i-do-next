@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { analyseQuiz, commitQuiz, buildPrompt } from '../lib/quizImport'
 
 const LABEL = { unknown: 'Não sei', little: 'Sei pouco', good: 'Sei bem', great: 'Sei muito bem' }
 
 export default function QuizImport() {
+  const [expanded, setExpanded] = useState(false)
   const [text, setText] = useState('')
   const [an, setAn] = useState(null)
   const [accepted, setAccepted] = useState({})
@@ -13,6 +15,7 @@ export default function QuizImport() {
   const analyse = () => {
     const a = analyseQuiz(text)
     setAn(a); setMsg('')
+    setExpanded(true)
     setAccepted(Object.fromEntries((a.suggestions || []).map(s => [String(s.topicId), true])))
     setAcceptedNew(Object.fromEntries((a.newTopics || []).map(n => [n.name, true])))
   }
@@ -24,10 +27,15 @@ export default function QuizImport() {
   const note = { fontSize: 'var(--t-caption)', color: 'var(--gray-500)', margin: 0 }
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
-      <div className="card-header"><span className="card-title">📝 Colar resultado do quiz</span></div>
-      <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <textarea className="form-input" rows={6} value={text} placeholder="Cola aqui o bloco QUIZ do Gemini"
+    <div className="card" style={{ marginTop: 14 }}>
+      <button type="button" className="card-header" aria-expanded={expanded}
+        onClick={() => setExpanded(value => !value)}
+        style={{ width: '100%', background: 'transparent', border: 0, textAlign: 'left', cursor: 'pointer' }}>
+        <span className="card-title">📝 Colar resultado do quiz</span>
+        {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
+      {expanded && <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <textarea className="form-input" rows={3} value={text} placeholder="Cola aqui o bloco QUIZ do Gemini"
           onChange={e => { setText(e.target.value); setAn(null); setMsg('') }} style={{ fontFamily: 'inherit', resize: 'vertical' }} />
         <div style={{ display: 'flex', gap: 8 }}>
           {!an && <button className="btn btn-primary" disabled={!text.trim()} onClick={analyse}>Ler</button>}
@@ -66,7 +74,7 @@ export default function QuizImport() {
             </div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

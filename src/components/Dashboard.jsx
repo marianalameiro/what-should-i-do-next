@@ -2,12 +2,15 @@ import InboxList from './InboxList'
 import UpcomingDeadlines from './UpcomingDeadlines'
 import { getAssessmentTypeNames } from '../utils/deadlineTypes'
 import { useState, useEffect, useMemo } from 'react'
-import { Clock, ChevronRight, Target, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
+import { ChevronRight, Target, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
 import { getTasksForDay } from '../data/schedule'
 import { getMondayOfWeek, daysUntil } from '../utils/dates'
 import { suggestNextSession } from '../utils/suggestNextSession'
+import { recommendTasksByTime } from '../utils/recommendTasksByTime'
 import { withoutClosedSubjects } from '../utils/subjects'
 import { SundayPlanning } from './SundayPlanning'
+import { getSubjectLabel } from '../utils/subjectLabels'
+import { getScheduledTopicsForDate } from '../lib/examSchedule'
 
 const TODAY = new Date()
 
@@ -23,8 +26,8 @@ function loadCurrentWeekPlan() {
   try {
     const plans = JSON.parse(localStorage.getItem('weekly-plans')) || []
     const latest = plans[0]
-    if (!latest) return null
-    return (Date.now() - latest.id) <= 7 * 86400000 ? latest : null
+    if (!latest?.createdAt) return null
+    return (Date.now() - latest.createdAt) <= 7 * 86400000 ? latest : null
   } catch { return null }
 }
 
@@ -126,6 +129,7 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
   const [mood, setMood] = useState('😊')
   const [suggIdx, setSuggIdx] = useState(0)
   const [topTaskIdx, setTopTaskIdx] = useState(0)
+  const [availableMinutes, setAvailableMinutes] = useState(60)
   const [weeklyTargets, setWeeklyTargets] = useState(loadWeeklyTargets)
   const [editTarget, setEditTarget] = useState(null)
   const [targetDraft, setTargetDraft] = useState('')
@@ -215,7 +219,8 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
 
   const matrix    = loadMatrix()
   const allTasks  = rankTasks(todayGroups, todayExtraTasks, done, matrix, subjects)
-  const topTask   = allTasks.length > 0 ? allTasks[topTaskIdx % allTasks.length] : null
+  const recommendedTasks = recommendTasksByTime(allTasks, availableMinutes)
+  const topTask = recommendedTasks.length > 0 ? recommendedTasks[topTaskIdx % recommendedTasks.length] : null
 
   // Daily study suggestion per subject — weekly-based
   // Distributes the weekly deficit over the remaining days of the week
@@ -247,28 +252,21 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
     }).filter(s => s && s.rawStillNeeded > 0.05).sort((a, b) => b.stillNeeded - a.stillNeeded)
   })()
 
-  // Spaced repetition: topics due for review today
+  const [examScheduleVersion, setExamScheduleVersion] = useState(0)
+  useEffect(() => {
+    const updateSchedule = () => setExamScheduleVersion(version => version + 1)
+    window.addEventListener('wsidnext-exam-schedule-updated', updateSchedule)
+    return () => window.removeEventListener('wsidnext-exam-schedule-updated', updateSchedule)
+  }, [])
+
+  // Today's review summary mirrors the topics scheduled in the Exams calendar.
   const reviewDue = useMemo(() => {
-    if (subjects.length === 0) return []
-    try {
-      const topicsMap = JSON.parse(localStorage.getItem('topics') || '{}')
-      const INTERVALS = { unknown: 1, little: 3, good: 7, great: 14 }
-      const todayD = new Date(); todayD.setHours(0, 0, 0, 0)
-      const due = []
-      subjects.forEach(s => {
-        const subTopics = topicsMap[s.key] || topicsMap[s.name] || []
-        subTopics.forEach(t => {
-          if (!t.lastReviewed) return // never reviewed yet — not due
-          const last = new Date(t.lastReviewed); last.setHours(0, 0, 0, 0)
-          const daysSince = Math.round((todayD - last) / 86400000)
-          if (daysSince >= (INTERVALS[t.confidence || 'unknown'])) {
-            due.push({ ...t, subjectName: s.name, subjectEmoji: s.emoji, subjectColor: s.color })
-          }
-        })
-      })
-      return due
-    } catch { return [] }
-  }, [subjects])
+    if (!settings?.examSeason) return []
+    return getScheduledTopicsForDate().flatMap(topic => {
+      const subject = subjects.find(item => item.name === topic.subject || item.key === topic.subject)
+      return subject ? [{ ...topic, subjectName: subject.name, subjectEmoji: subject.emoji, subjectColor: subject.color }] : []
+    })
+  }, [subjects, settings?.examSeason, examScheduleVersion])
 
   // Hero suggestions (ranked list from utility)
   const suggestions = suggestNextSession({
@@ -280,106 +278,99 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
   const safeIdx   = suggestions.length > 0 ? suggIdx % suggestions.length : 0
   const suggestion = suggestions[safeIdx] ?? null
 
-  const heroColor      = suggestion?.color || 'var(--accent-400)'
-  const heroColorFaint  = suggestion?.color ? suggestion.color + '18' : 'var(--accent-50)'
-  const heroColorBorder = suggestion?.color ? suggestion.color + '40' : 'var(--accent-100)'
-
-
   return (
     <div className="fade-in">
-      {showSundayPlanning && <SundayPlanning onClose={() => { setShowSundayPlanning(false); setWeekPlan(loadCurrentWeekPlan()) }} />}
+      <header className="dashboard-topbar">
+        <div>
+          <p className="dashboard-kicker">DIÁRIO DE BORDO</p>
+          <h1>{greetingText()}</h1>
+          <p>{TODAY.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        </div>
+        <div className="dashboard-top-actions">
+          <button className="btn btn-secondary" onClick={() => setShowSundayPlanning(value => !value)} aria-expanded={showSundayPlanning}>
+            {weekPlan ? 'Replanear a semana' : 'Planear a semana'}
+          </button>
+        </div>
+      </header>
 
-      {/* Greeting */}
-      <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: -0.8, color: 'var(--gray-900)', marginBottom: 2 }}>
-          {greetingText()} 👋
-        </h1>
-        <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)', fontWeight: 500 }}>
-          {TODAY.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}
-        </p>
+      {showSundayPlanning && (
+        <SundayPlanning onClose={() => { setShowSundayPlanning(false); setWeekPlan(loadCurrentWeekPlan()) }} />
+      )}
+
+      <div className="dashboard-summary">
+        <div className="dashboard-summary-stat">
+          <span>Esta semana</span>
+          <strong>{weekHrs.toFixed(1)} h</strong>
+        </div>
+        {totalHrs > 0 && (
+          <span className="dashboard-summary-stat">{totalHrs.toFixed(0)} h no total</span>
+        )}
+        {trendPct !== null && [0, 6].includes(TODAY.getDay()) && (
+          <span className="dashboard-summary-stat">{trendDiff >= 0 ? '+' : ''}{trendDiff} h vs. semana passada</span>
+        )}
+        <button className="dashboard-summary-action" onClick={() => onNavigate('hours')}>Ver balanço →</button>
       </div>
 
-      {/* ── 1. HERO ─────────────────────────────────────────────────── */}
-      {suggestion ? (
-        <div style={{
-          background: heroColorFaint,
-          border: `1.5px solid ${heroColorBorder}`,
-          borderRadius: 'var(--r)',
-          padding: '22px 24px',
-          marginBottom: 14,
-        }}>
-          {/* Label row */}
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 700, letterSpacing: '0.04em' }}>
-              PRÓXIMOS 90 MIN
-            </p>
+      {suggestion || topTask ? (
+        <section className="next-session">
+          <div className="next-session-heading">
+            <span>PRÓXIMA SESSÃO</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>Tenho</span>
+              <select
+                aria-label="Tempo disponível"
+                value={availableMinutes}
+                onChange={event => { setAvailableMinutes(Number(event.target.value)); setTopTaskIdx(0) }}
+                style={{ border: '1px solid var(--gray-200)', borderRadius: 6, padding: '3px 6px', background: 'var(--white)', color: 'var(--gray-700)', font: 'inherit' }}
+              >
+                {[15, 30, 45, 60, 90, 120].map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}
+              </select>
+            </label>
           </div>
-
-          {/* Main content: task (if exists) or subject suggestion */}
-          {topTask ? (
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 14 }}>
-              <span style={{ fontSize: '2.2rem', lineHeight: 1, flexShrink: 0, marginTop: 2 }}>
-                {topTask.subjectEmoji || suggestion.emoji}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ fontSize: 'var(--t-heading)', fontWeight: 800, color: 'var(--gray-900)', letterSpacing: -0.5, lineHeight: 1.2, marginBottom: 6 }}>
-                  {topTask.label}
-                </p>
-                <p style={{ fontSize: 'var(--t-body)', color: topTask.subjectColor || heroColor, fontWeight: 600, margin: 0 }}>
-                  {topTask.subjectName || suggestion?.name}
-                  {matrix[topTask.id] && <span style={{ marginLeft: 6, opacity: 0.6, fontWeight: 500 }}>· {matrix[topTask.id]}</span>}
-                </p>
-              </div>
+          <div className="next-session-main">
+            <div className="next-session-icon">{topTask?.subjectEmoji || suggestion?.emoji}</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p
+                className="next-session-title"
+                onClick={() => !topTask && suggestion && onOpenCadeira?.(suggestion.key)}
+                style={{ cursor: !topTask && suggestion && onOpenCadeira ? 'pointer' : 'default' }}
+              >
+                {topTask ? topTask.label : suggestion?.name}
+              </p>
+              <p className="next-session-meta">
+                {topTask?.subjectName || suggestion?.name || 'Tarefa de hoje'}
+                {topTask && matrix[topTask.id] ? ` · ${matrix[topTask.id]}` : ''}
+                {topTask?.mins
+                  ? topTask.mins <= availableMinutes
+                    ? ` · ${topTask.mins} min, cabe no tempo disponível`
+                    : ` · ${topTask.mins} min; aumenta o tempo disponível`
+                  : topTask
+                    ? ' · tarefa pendente de hoje'
+                    : suggestion.reason ? ` · ${suggestion.reason}` : ''}
+              </p>
             </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, marginBottom: 14 }}>
-              <span style={{ fontSize: '2.2rem', lineHeight: 1, flexShrink: 0, marginTop: 2 }}>{suggestion.emoji}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p
-                  onClick={() => onOpenCadeira?.(suggestion.key)}
-                  style={{ fontSize: 'var(--t-heading)', fontWeight: 800, color: 'var(--gray-900)', letterSpacing: -0.5, lineHeight: 1.1, marginBottom: 8, cursor: onOpenCadeira ? 'pointer' : 'default' }}
-                >
-                  {suggestion.name}
-                </p>
-                <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-500)', lineHeight: 1.55, margin: 0 }}>
-                  {suggestion.reason}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          </div>
+          <div className="next-session-actions">
             <button
+              className="btn btn-primary"
               onClick={() => {
                 const prefillKey = topTask ? topTask.subjectKey : suggestion.key
                 const prefillTitle = topTask ? topTask.label : suggestion.name
                 localStorage.setItem('pomodoro-prefill', JSON.stringify({ subjectKey: prefillKey, title: prefillTitle }))
                 onNavigate('hours')
               }}
-              style={{
-                padding: '10px 20px', borderRadius: 'var(--r)', border: 'none',
-                background: heroColor, color: '#fff', fontFamily: 'inherit',
-                fontWeight: 700, fontSize: 'var(--t-body)', cursor: 'pointer',
-              }}
             >
               Começar Pomodoro
             </button>
-            {(allTasks.length > 1 || suggestions.length > 1) && (
+            {(recommendedTasks.length > 1 || (!topTask && suggestions.length > 1)) && (
               <button
+                className="btn btn-secondary"
                 onClick={() => {
-                  if (allTasks.length > 1) {
-                    setTopTaskIdx(i => (i + 1) % allTasks.length)
+                  if (recommendedTasks.length > 1) {
+                    setTopTaskIdx(i => (i + 1) % recommendedTasks.length)
                   } else {
                     setSuggIdx(i => (i + 1) % suggestions.length)
                   }
-                }}
-                style={{
-                  padding: '10px 16px', borderRadius: 'var(--r)',
-                  border: `1.5px solid ${heroColorBorder}`,
-                  background: 'var(--white)', fontFamily: 'inherit',
-                  fontWeight: 600, fontSize: 'var(--t-body)', cursor: 'pointer',
-                  color: 'var(--gray-500)', display: 'flex', alignItems: 'center', gap: 6,
                 }}
               >
                 <RotateCcw size={13} strokeWidth={2} />
@@ -387,54 +378,37 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
               </button>
             )}
           </div>
-        </div>
+        </section>
       ) : (
-        <div style={{
-          background: 'var(--gray-50)', border: '1.5px dashed var(--gray-200)',
-          borderRadius: 'var(--r)', padding: '28px 24px',
-          marginBottom: 14, textAlign: 'center',
-        }}>
+        <div className="dashboard-empty-prompt">
           <p style={{ fontSize: 'var(--t-body)', color: 'var(--gray-400)', fontWeight: 500, marginBottom: 10 }}>
-            Configura as tuas cadeiras para começar
+            Configura {getSubjectLabel(settings, 2).toLowerCase()} para começar
           </p>
-          <button className="btn btn-primary" onClick={() => onNavigate('settings')}>
+          <button className="btn btn-secondary" onClick={() => onNavigate('settings')}>
             Ir para Definições
           </button>
         </div>
       )}
 
-      {/* ── 2. ESTA SEMANA ─────────────────────────────────────────── */}
-      <div className="dashboard-grid" style={{ marginBottom: 14 }}>
-        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('hours')}>
-          <div className="stat-label"><Clock size={12} /> Esta semana</div>
-          {totalHrs === 0 ? (
-            <>
-              <div style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: 'var(--rose-400)', marginTop: 6, marginBottom: 2 }}>
-                Regista a primeira sessão →
+      {weekPlan && (
+        <section className="weekly-plan">
+          <div className="weekly-plan-heading">
+            <span>Plano desta semana</span>
+            <span>{weekPlan.date}</span>
+          </div>
+          {weekPlan.content.split('\n\n').filter(Boolean).map((section, i) => {
+            const lines = section.split('\n')
+            const title = lines[0]
+            const body = lines.slice(1).join('\n')
+            return (
+              <div className="weekly-plan-row" key={i}>
+                <strong>{title}</strong>
+                {body && <p>{body}</p>}
               </div>
-              <div className="stat-sub">Clica para abrir Horas</div>
-            </>
-          ) : (
-            <>
-              <div className="stat-value">
-                {weekHrs.toFixed(1)}<span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--gray-400)' }}>h</span>
-              </div>
-              <div className="stat-sub" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                {totalHrs.toFixed(0)}h no total
-                {trendPct !== null && [0, 6].includes(TODAY.getDay()) && (
-                  <span style={{
-                    fontSize: 'var(--t-caption)', fontWeight: 700, padding: '1px 6px', borderRadius: 50,
-                    background: trendPct >= 0 ? 'var(--green-50)' : 'var(--red-50)',
-                    color: trendPct >= 0 ? 'var(--green-500)' : 'var(--red-400)',
-                  }}>
-                    {trendDiff >= 0 ? '+' : ''}{trendDiff}h vs sem. passada
-                  </span>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+            )
+          })}
+        </section>
+      )}
 
       {/* ── 3. PRÓXIMO EXAME ───────────────────────────────────────── */}
       {!nextExam && exams.length === 0 && subjects.length > 0 && (
@@ -574,7 +548,7 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
             </button>
           </div>
           <div className="card-body" style={{ padding: '8px 20px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {reviewDue.slice(0, 5).map((t, i) => (
+            {reviewDue.slice(0, 3).map((t, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: '1rem', flexShrink: 0 }}>{t.subjectEmoji}</span>
                 <span style={{ flex: 1, fontSize: 'var(--t-body)', fontWeight: 600, color: 'var(--gray-700)' }}>{t.name}</span>
@@ -583,65 +557,15 @@ export default function Dashboard({ onNavigate, settings, onOpenCadeira }) {
                 </span>
               </div>
             ))}
-            {reviewDue.length > 5 && (
+            {reviewDue.length > 3 && (
               <p style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', margin: '2px 0 0' }}>
-                +{reviewDue.length - 5} mais para rever
+                +{reviewDue.length - 3} mais agendados hoje
               </p>
             )}
           </div>
         </div>
       )}
 
-      {/* Weekly planning — botão composto */}
-      <button
-        onClick={() => setShowSundayPlanning(true)}
-        style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: 14,
-          background: 'linear-gradient(135deg, #faf5ff, #f3e8ff)',
-          border: '1.5px solid #e9d5ff', borderRadius: 'var(--r)',
-          padding: '14px 18px', marginTop: 8, marginBottom: 14,
-          cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
-        }}
-      >
-        <span style={{ fontSize: '1.6rem', lineHeight: 1, flexShrink: 0 }}>🗓️</span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: 'block', fontWeight: 800, fontSize: 'var(--t-body)', color: '#6b21a8' }}>
-            {weekPlan ? 'Replanear a semana' : 'Planear a semana'}
-          </span>
-          <span style={{ display: 'block', fontSize: 'var(--t-caption)', color: '#9333ea', fontWeight: 600, marginTop: 1 }}>
-            Reflexão guiada + plano da semana com IA
-          </span>
-        </span>
-        <span style={{ fontSize: '1.1rem', color: '#a855f7', flexShrink: 0 }}>→</span>
-      </button>
-
-      {/* Plano da semana guardado — visível durante esta semana */}
-      {weekPlan && (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-header">
-            <span className="card-title">🗓️ O teu plano desta semana</span>
-            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>{weekPlan.date}</span>
-          </div>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {(() => {
-              const colors = ['var(--amber-100)', 'var(--blue-100)', 'var(--green-50)', 'var(--orange-50)', 'var(--purple-50)']
-              const borderColors = ['#fde047', '#93c5fd', '#86efac', '#fdba74', '#c4b5fd']
-              const textColors = ['#854d0e', '#1e40af', '#14532d', '#9a3412', '#5b21b6']
-              return weekPlan.content.split('\n\n').filter(Boolean).map((section, i) => {
-                const lines = section.split('\n')
-                const title = lines[0]
-                const body = lines.slice(1).join('\n')
-                return (
-                  <div key={i} style={{ background: colors[i % colors.length], border: `1.5px solid ${borderColors[i % borderColors.length]}`, borderRadius: 'var(--r)', padding: '12px 14px' }}>
-                    <p style={{ fontWeight: 800, fontSize: 'var(--t-body)', color: textColors[i % textColors.length], marginBottom: body ? 4 : 0 }}>{title}</p>
-                    {body && <p style={{ fontSize: 'var(--t-body)', lineHeight: 1.6, color: textColors[i % textColors.length], margin: 0, opacity: 0.85, whiteSpace: 'pre-wrap' }}>{body}</p>}
-                  </div>
-                )
-              })
-            })()}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

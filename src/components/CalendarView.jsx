@@ -14,7 +14,7 @@ const EVENT_TYPES = {
   google:       { label: 'Google Cal',     color: '#1a73e8', bg: '#e8f0fe', emoji: '📆' },
 }
 
-import { syncAllCalendars } from '../utils/gcalSync'
+import { normalizeGoogleCalendarUrl, syncAllCalendars } from '../utils/gcalSync'
 
 // ── Google Calendar ICS ───────────────────────────────────────────────────────
 function loadGCalConfig() { try { return JSON.parse(localStorage.getItem('gcal-config')) || { urls: [] } } catch { return { urls: [] } } }
@@ -134,10 +134,11 @@ export function CalendarView() {
     setSyncing(true)
     setSyncError(null)
     try {
-      const evs = await syncAllCalendars(gcalConfig.urls)
-      setGcalEvents(evs)
-    } catch {
-      setSyncError('Erro ao sincronizar. Verifica o URL.')
+      const result = await syncAllCalendars(gcalConfig.urls)
+      setGcalEvents(result.events)
+      setSyncError(result.errors.map(error => `${error.label}: ${error.message}`).join(' · '))
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : 'Erro inesperado ao sincronizar.')
     } finally {
       setSyncing(false)
     }
@@ -148,7 +149,14 @@ export function CalendarView() {
 
   const addCalendar = () => {
     if (!newCal.url.trim()) return
-    setGcalConfig(prev => ({ ...prev, urls: [...prev.urls, { url: newCal.url.trim(), label: newCal.label.trim() || 'Google Calendar' }] }))
+    let url
+    try {
+      url = normalizeGoogleCalendarUrl(newCal.url)
+    } catch (error) {
+      setSyncError(error.message)
+      return
+    }
+    setGcalConfig(prev => ({ ...prev, urls: [...prev.urls, { url, label: newCal.label.trim() || 'Google Calendar' }] }))
     setNewCal({ url: '', label: '' })
   }
 
@@ -429,7 +437,7 @@ export function CalendarView() {
     <div className="fade-in">
       <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h1><CalendarEmoji /> Calendário</h1>
+          <h1>Calendário</h1>
           <p className="subtitle">
             Exames, deadlines, reuniões e sessões de estudo
             {gcalEvents.length > 0 && ` · ${gcalEvents.length} eventos do Google`}
@@ -474,7 +482,9 @@ export function CalendarView() {
             {gcalConfig.urls.map((cal, idx) => (
               <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', background: '#e8f0fe', border: '1px solid #c5d8fb', borderRadius: 'var(--r)' }}>
                 <span style={{ fontSize: 'var(--t-body)', fontWeight: 700, color: '#1a73e8', display: 'flex', alignItems: 'center', gap: 4 }}><CalendarEmoji /> {cal.label}</span>
-                <span style={{ fontSize: 'var(--t-caption)', color: '#4285f4', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cal.url}</span>
+                <span style={{ fontSize: 'var(--t-caption)', color: '#4285f4', flex: 1 }}>
+                  {gcalEvents.filter(event => event.subtitle === cal.label).length} eventos importados
+                </span>
                 <button className="btn btn-ghost" onClick={() => removeCalendar(idx)} style={{ padding: '3px 6px' }}><Trash2 size={12} /></button>
               </div>
             ))}
@@ -491,6 +501,9 @@ export function CalendarView() {
                 />
                 <input
                   className="form-input"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck="false"
                   value={newCal.url}
                   onChange={e => setNewCal(p => ({ ...p, url: e.target.value }))}
                   placeholder="URL iCal (webcal:// ou https://)"

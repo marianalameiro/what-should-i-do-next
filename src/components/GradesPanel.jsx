@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
+import { getSubjectLabel } from '../utils/subjectLabels'
 import { EVENT_TYPES } from '../constants'
 
 function load(key, fallback) {
@@ -84,14 +85,14 @@ export default function GradesPanel({ settings }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* Média do curso */}
       {overallAverage !== null && (
-        <div className="card" style={{ background: 'linear-gradient(135deg, #fdf2f4, #fce7f3)' }}>
+        <div className="card" style={{ background: 'var(--accent-50)' }}>
           <div className="card-body" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
               <p style={{ fontSize: 'var(--t-caption)', fontWeight: 700, color: 'var(--rose-400)', letterSpacing: 0.4, margin: 0 }}>Média do curso (ponderada por ECTS)</p>
               <p style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--gray-900)', margin: 0, lineHeight: 1.2 }}>{overallAverage.value}<span style={{ fontSize: '1rem', color: 'var(--gray-400)' }}>/20</span></p>
             </div>
             <div style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-500)', textAlign: 'right' }}>
-              <p style={{ margin: 0 }}>{overallAverage.count} cadeira{overallAverage.count !== 1 ? 's' : ''} concluída{overallAverage.count !== 1 ? 's' : ''} · {overallAverage.ects} ECTS</p>
+              <p style={{ margin: 0 }}>{overallAverage.count} {getSubjectLabel(settings, overallAverage.count)} concluíd{overallAverage.count === 1 ? 'a' : 'as'} · {overallAverage.ects} ECTS</p>
               <p style={{ margin: '2px 0 0', fontWeight: 600, color: overallAverage.value >= 10 ? '#16a34a' : '#dc2626' }}>{overallAverage.value >= 18 ? '⭐ Excelente' : overallAverage.value >= 14 ? '✅ Bom' : overallAverage.value >= 10 ? '👍 Positiva' : '⚠️ Negativa'}</p>
             </div>
           </div>
@@ -102,8 +103,8 @@ export default function GradesPanel({ settings }) {
       {subjectGrades.length > 0 && (
         <div className="card">
           <div className="card-header">
-            <span className="card-title">📊 Nota final por cadeira</span>
-            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>peso de cada avaliação · ECTS da cadeira</span>
+            <span className="card-title">📊 Nota final por {getSubjectLabel(settings, 2).toLowerCase()}</span>
+            <span style={{ fontSize: 'var(--t-caption)', color: 'var(--gray-400)', fontWeight: 500 }}>peso de cada avaliação · ECTS</span>
           </div>
           <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {subjectGrades.map(g => {
@@ -173,7 +174,7 @@ export default function GradesPanel({ settings }) {
                       ? `⚠️ Os pesos somam ${g.definedW}% — deviam somar 100%.`
                       : g.complete
                         ? `✅ Nota final completa (${g.gradedW}% lançado).`
-                        : `Faltam lançar ${Math.max(0, Math.round(100 - g.gradedW))}% da nota para fechar a cadeira.`}
+                        : `Faltam lançar ${Math.max(0, Math.round(100 - g.gradedW))}% da nota para concluir ${getSubjectLabel(settings).toLowerCase()}.`}
                   </p>
                 </div>
               )
@@ -198,7 +199,7 @@ export default function GradesPanel({ settings }) {
             </div>
           ))}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px auto', gap: 8, alignItems: 'center' }}>
-            <input className="form-input" placeholder="Cadeira" value={newOldGrade.name} onChange={e => setNewOldGrade(p => ({ ...p, name: e.target.value }))} />
+            <input className="form-input" placeholder={getSubjectLabel(settings)} value={newOldGrade.name} onChange={e => setNewOldGrade(p => ({ ...p, name: e.target.value }))} />
             <input className="form-input" type="number" min={0} max={20} step={0.1} placeholder="Nota" value={newOldGrade.grade} onChange={e => setNewOldGrade(p => ({ ...p, grade: e.target.value }))} />
             <input className="form-input" type="number" min={0} max={60} placeholder="ECTS" value={newOldGrade.ects} onChange={e => setNewOldGrade(p => ({ ...p, ects: e.target.value }))} />
             <button className="btn btn-primary" onClick={addOldGrade} style={{ padding: '8px 12px' }}><Plus size={14} /></button>

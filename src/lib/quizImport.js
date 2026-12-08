@@ -163,11 +163,14 @@ export function resolveNotebookEntry(id) {
   write('error-notebook', read('error-notebook', []).map(e => e.id === id ? { ...e, resolved: true } : e))
 }
 
-// Estatísticas dos últimos 7 dias (para o resumo semanal).
-export function weeklyQuizStats(now = new Date()) {
-  const from = new Date(now); from.setDate(from.getDate() - 6)
+// Estatísticas dos últimos dias, usadas no resumo semanal.
+export function weeklyQuizStats(now = new Date(), days = 7) {
+  const end = new Date(now)
+  end.setHours(0, 0, 0, 0)
+  const from = new Date(end)
+  from.setDate(from.getDate() - Math.max(1, days) + 1)
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  const logs = read('quiz-log', []).filter(q => q.date >= iso(from))
+  const logs = read('quiz-log', []).filter(q => q.date >= iso(from) && q.date <= iso(end))
   const subjects = Object.fromEntries((read('user-settings', {}).subjects || []).map(s => [s.key, s]))
   const byTopic = new Map()
   logs.forEach(q => (q.topics || []).forEach(t => {
@@ -177,7 +180,7 @@ export function weeklyQuizStats(now = new Date()) {
     byTopic.set(k, cur)
   }))
   const worst = [...byTopic.values()].filter(t => t.done >= 2).map(t => ({ ...t, acc: t.correct / t.done }))
-    .filter(t => t.acc < 0.8).sort((a, b) => a.acc - b.acc).slice(0, 5)
+    .filter(t => t.acc < 0.8).sort((a, b) => a.acc - b.acc)
   return {
     quizzes: logs.length,
     done: logs.reduce((a, q) => a + q.done, 0),

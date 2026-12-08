@@ -12,8 +12,8 @@ const TABLE = 'app_data'
 
 const STATIC_KEYS = [
   'user-settings', 'study-sessions', 'exams', 'topics', 'exam-schedule', 'extra-tasks', 'topic-reviews', 'quiz-log', 'error-notebook',
-  'diary-entries', 'weekly-reviews', 'projects-v2', 'household-tasks', 'subject-targets',
-  'weekly-targets', 'eisenhower-overrides', 'energy-levels', 'show-matrix',
+  'diary-entries', 'weekly-reviews', 'weekly-review-questions', 'projects-v2', 'household-tasks', 'subject-targets',
+  'weekly-targets', 'eisenhower-overrides', 'task-tags', 'energy-levels', 'show-matrix',
   'calendar-events', 'gcal-events', 'quick-links', 'schedule-blocks', 'daily-study-targets',
   'subject-ects', 'old-grades', 'weekly-plans', 'archived-semesters', 'boards', 'inbox',
 ]
@@ -33,6 +33,16 @@ let patched = false
 let applyingRemote = false          // a aplicar dados remotos → não voltar a empurrar
 const pushQueue = new Map()         // key -> raw string | null (removido)
 let pushTimer = null
+let syncStatus = { state: 'offline', lastSyncedAt: null, pendingCount: 0, error: null }
+
+function setSyncStatus(state, extra = {}) {
+  syncStatus = { ...syncStatus, ...extra, state, pendingCount: pushQueue.size }
+  window.dispatchEvent(new CustomEvent('cloud-sync-status', { detail: { ...syncStatus } }))
+}
+
+export function getCloudSyncStatus() {
+  return { ...syncStatus }
+}
 
 function patchLocalStorage() {
   if (patched) return
@@ -51,12 +61,14 @@ function patchLocalStorage() {
 
 function queuePush(key, rawValue) {
   pushQueue.set(key, rawValue)
+  setSyncStatus('pending', { error: null })
   clearTimeout(pushTimer)
   pushTimer = setTimeout(flushPush, 1200)
 }
 
 async function flushPush() {
   if (!userId || pushQueue.size === 0) return
+  setSyncStatus('syncing', { error: null })
   const entries = [...pushQueue.entries()]
   pushQueue.clear()
   const now = new Date().toISOString()
@@ -71,10 +83,11 @@ async function flushPush() {
     const m = getMeta()
     rows.forEach(r => { m[r.key] = now })
     setMeta(m)
+    setSyncStatus('synced', { lastSyncedAt: now, error: null })
   } catch (e) {
     logger?.api?.error?.('cloudSync.push', e)
-    // volta a meter na fila para tentar mais tarde
     entries.forEach(([k, v]) => pushQueue.set(k, v))
+    setSyncStatus('error', { error: e?.message || 'Erro ao enviar dados para a cloud.' })
   }
 }
 
@@ -89,29 +102,37 @@ function localSyncedKeys() {
 
 async function pullAndMerge() {
   let changed = false
-  const { data, error } = await supabase.from(TABLE).select('key,value,updated_at').eq('user_id', userId)
-  if (error) { logger?.api?.error?.('cloudSync.pull', error); return false }
-  const remoteKeys = new Set()
-  const meta = getMeta()
-  applyingRemote = true
   try {
-    for (const r of data || []) {
-      remoteKeys.add(r.key)
-      if (meta[r.key] !== r.updated_at) {       // remoto desconhecido/mais recente → aplicar
-        if (r.value === null) localStorage.removeItem(r.key)
-        else localStorage.setItem(r.key, JSON.stringify(r.value))
-        meta[r.key] = r.updated_at
-        changed = true
+    const { data, error } = await supabase.from(TABLE).select('key,value,updated_at').eq('user_id', userId)
+    if (error) throw error
+    const remoteKeys = new Set()
+    const meta = getMeta()
+    applyingRemote = true
+    try {
+      for (const r of data || []) {
+        remoteKeys.add(r.key)
+        if (meta[r.key] !== r.updated_at) {       // remoto desconhecido/mais recente → aplicar
+          if (r.value === null) localStorage.removeItem(r.key)
+          else localStorage.setItem(r.key, JSON.stringify(r.value))
+          meta[r.key] = r.updated_at
+          changed = true
+        }
       }
+    } finally { applyingRemote = false }
+    setMeta(meta)
+    // chaves locais que ainda não estão na cloud → enviar (primeira sincronização)
+    for (const k of localSyncedKeys()) {
+      if (!remoteKeys.has(k)) queuePush(k, localStorage.getItem(k))
     }
-  } finally { applyingRemote = false }
-  setMeta(meta)
-  // chaves locais que ainda não estão na cloud → enviar (primeira sincronização)
-  for (const k of localSyncedKeys()) {
-    if (!remoteKeys.has(k)) queuePush(k, localStorage.getItem(k))
+    await flushPush()
+    if (syncStatus.state !== 'error') setSyncStatus('synced', { lastSyncedAt: new Date().toISOString(), error: null })
+    return changed
+  } catch (e) {
+    applyingRemote = false
+    logger?.api?.error?.('cloudSync.pull', e)
+    setSyncStatus('error', { error: e?.message || 'Erro ao obter dados da cloud.' })
+    return false
   }
-  await flushPush()
-  return changed
 }
 
 function notify(key) {
@@ -141,12 +162,21 @@ function subscribeRealtime() {
       } finally { applyingRemote = false }
       meta[r.key] = r.updated_at; setMeta(meta); notify(r.key)
     })
-    .subscribe()
+    .subscribe((status, error) => {
+      if (!userId) return
+      if (status === 'SUBSCRIBED' && syncStatus.state !== 'error') {
+        setSyncStatus('synced', { lastSyncedAt: syncStatus.lastSyncedAt || new Date().toISOString(), error: null })
+      } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
+        logger?.api?.error?.('cloudSync.realtime', error || status)
+        setSyncStatus('error', { error: 'A ligação de sincronização foi interrompida.' })
+      }
+    })
 }
 
 export async function startCloudSync(uid) {
   if (!uid || userId === uid) return
   userId = uid
+  setSyncStatus('syncing', { error: null })
   patchLocalStorage()
   const changed = await pullAndMerge()
   subscribeRealtime()
@@ -162,4 +192,18 @@ export async function startCloudSync(uid) {
 export function stopCloudSync() {
   userId = null
   if (channel) { supabase.removeChannel(channel); channel = null }
+  setSyncStatus('offline', { error: null })
+}
+
+export async function retryCloudSync() {
+  if (!userId) return
+  setSyncStatus('syncing', { error: null })
+  await pullAndMerge()
+}
+
+export async function syncRestoredKeys(keys) {
+  if (!userId) return true
+  keys.filter(isSyncedKey).forEach(key => queuePush(key, localStorage.getItem(key)))
+  await flushPush()
+  return syncStatus.state === 'synced'
 }

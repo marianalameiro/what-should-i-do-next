@@ -331,7 +331,7 @@ export function PomodoroTimer({ subjects: propSubjects }) {
   return (
     <div className="fade-in">
       <div className="page-header">
-        <h1>🍅 Pomodoro</h1>
+        <h1>Pomodoro</h1>
         <p className="subtitle">O cronómetro continua a correr mesmo que mudes de página</p>
       </div>
 

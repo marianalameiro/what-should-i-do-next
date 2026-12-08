@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Play, Pause, RotateCcw, ExternalLink } from 'lucide-react'
+import { getSubjectLabel } from '../utils/subjectLabels'
 
 const MODES = [
   { id: 'work25',     label: 'Foco 25',   minutes: 25,  color: '#e11d48' },
@@ -205,7 +206,7 @@ export default function TrayApp() {
 
       {subjects.length > 0 && (
         <div>
-          <p style={S.sectionLabel}>CADEIRA</p>
+          <p style={S.sectionLabel}>{getSubjectLabel(settings).toUpperCase()}</p>
           <div style={S.pills}>
             {subjects.map(s => (
               <button key={s.key} onClick={() => setSelSubject(s.key)} style={{ padding: '4px 9px', borderRadius: 20, fontSize: 11, fontWeight: 600, border: `1.5px solid ${selSubject === s.key ? s.color : '#e5e7eb'}`, background: selSubject === s.key ? s.color + '20' : 'transparent', color: selSubject === s.key ? s.color : '#6b7280', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>

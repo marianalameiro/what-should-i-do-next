@@ -4,6 +4,7 @@ import { ArrowLeft, Clock, Target, Trophy, ChevronDown, ChevronUp, NotebookPen, 
 import { getMondayOfWeek } from '../utils/dates'
 import { CONFIDENCE } from '../constants'
 import { computeSubjectAchievements } from '../utils/subjectAchievements'
+import { getSubjectLabel } from '../utils/subjectLabels'
 
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) || fallback }
@@ -28,7 +29,7 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
         <button onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', color: 'var(--gray-400)', fontWeight: 600, fontSize: 'var(--t-body)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <ArrowLeft size={15} /> Voltar
         </button>
-        <p style={{ marginTop: 16, color: 'var(--gray-400)' }}>Cadeira não encontrada.</p>
+        <p style={{ marginTop: 16, color: 'var(--gray-400)' }}>{getSubjectLabel(settings)} não encontrada.</p>
       </div>
     )
   }
@@ -103,7 +104,7 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
           background: 'var(--gray-50)', border: '1.5px solid var(--gray-200)',
         }}>
           <span style={{ fontSize: 'var(--t-body)', color: 'var(--gray-500)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ArchiveX size={15} /> Cadeira fechada — não aparece nas sugestões nem estatísticas
+            <ArchiveX size={15} /> {getSubjectLabel(settings)} fechada — não aparece nas sugestões nem estatísticas
           </span>
           {setSettings && (
             <button onClick={handleReopen} style={{
@@ -168,7 +169,7 @@ export default function CadeiraPage({ subjectKey, settings, setSettings, onBack,
                 cursor: 'pointer', color: 'var(--gray-400)',
                 display: 'inline-flex', alignItems: 'center', gap: 6,
               }}>
-                <ArchiveX size={14} /> Fechar cadeira
+                <ArchiveX size={14} /> Fechar {getSubjectLabel(settings).toLowerCase()}
               </button>
             )}
           </div>

@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, session, Tray, nativeImage, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, session, Tray, nativeImage, shell, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { GoogleCalendarService } = require('./googleCalendar.cjs')
 
 // Garante uma única instância — se já existir uma, foca a janela existente e sai
 const gotTheLock = app.requestSingleInstanceLock()
@@ -14,6 +15,7 @@ let tray
 let lastWidgetWriteLogKey = null
 let lastDoneQueueLogKey = null
 let pendingAuthUrl = null
+let googleCalendarService
 
 // ── OAuth deep link (wsidn://auth?code=...) ─────────────────────────────────
 // O login Google abre no browser do sistema e regressa à app por este esquema.
@@ -99,6 +101,74 @@ function getSettingsPath() {
 
 function getWidgetDataPath() {
   return path.join(app.getPath('home'), '.wsidnext-widget.json')
+}
+
+function validateGoogleCalendarUrl(value) {
+  const raw = String(value || '').trim().replace(/^webcal:/i, 'https:')
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new Error('URL iCal inválido.')
+  }
+
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'calendar.google.com' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    !/^\/calendar\/ical\/.+\/basic\.ics$/i.test(parsed.pathname)
+  ) {
+    throw new Error('Apenas URLs iCal do Google Calendar são aceites.')
+  }
+  return parsed.href
+}
+
+function assertTrustedRenderer(event) {
+  const frameUrl = event.senderFrame?.url
+  let sender
+  try {
+    sender = new URL(frameUrl)
+  } catch {
+    throw new Error('Origem não autorizada para aceder ao Google Calendar.')
+  }
+  const isDevRenderer =
+    process.env.ELECTRON_DEV === '1' &&
+    (sender.hostname === 'localhost' || sender.hostname === '127.0.0.1') &&
+    sender.port === '5173'
+  if (sender.protocol !== 'file:' && !isDevRenderer) {
+    throw new Error('Origem não autorizada para aceder ao Google Calendar.')
+  }
+}
+
+async function fetchGoogleCalendarIcs(event, url) {
+  assertTrustedRenderer(event)
+
+  let currentUrl = validateGoogleCalendarUrl(url)
+  let response
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    response = await fetch(currentUrl, {
+      headers: { Accept: 'text/calendar' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    })
+    if (response.status < 300 || response.status >= 400) break
+    const location = response.headers.get('location')
+    if (!location || redirects === 3) throw new Error('O Google Calendar redirecionou demasiadas vezes.')
+    currentUrl = validateGoogleCalendarUrl(new URL(location, currentUrl).href)
+  }
+
+  if (!response.ok) throw new Error(`O Google Calendar respondeu com HTTP ${response.status}.`)
+  const contentLength = Number(response.headers.get('content-length') || 0)
+  if (contentLength > 5 * 1024 * 1024) throw new Error('O calendário excede o limite de 5 MB.')
+
+  const text = await response.text()
+  if (Buffer.byteLength(text, 'utf8') > 5 * 1024 * 1024) {
+    throw new Error('O calendário excede o limite de 5 MB.')
+  }
+  if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('O Google Calendar não devolveu um ficheiro iCal válido.')
+  return text
 }
 
 function createWindow() {
@@ -189,6 +259,12 @@ app.on('second-instance', (_event, argv) => {
 })
 
 app.whenReady().then(() => {
+  googleCalendarService = new GoogleCalendarService({
+    safeStorage,
+    storagePath: path.join(app.getPath('userData'), 'google-calendar-auth.enc'),
+    openExternal: url => shell.openExternal(url),
+  })
+
   // ── Block all plaintext HTTP to external hosts (HTTPS only) ────────────────
   // Requests to localhost are exempt so the Vite dev server works normally.
   session.defaultSession.webRequest.onBeforeRequest(
@@ -261,6 +337,28 @@ app.whenReady().then(() => {
     } catch {
       return null
     }
+  })
+
+  ipcMain.handle('fetch-google-calendar-ics', fetchGoogleCalendarIcs)
+  ipcMain.handle('google-calendar-connection', event => {
+    assertTrustedRenderer(event)
+    return googleCalendarService.getConnection()
+  })
+  ipcMain.handle('google-calendar-connect', (event, credentials) => {
+    assertTrustedRenderer(event)
+    return googleCalendarService.connect(credentials)
+  })
+  ipcMain.handle('google-calendar-list', event => {
+    assertTrustedRenderer(event)
+    return googleCalendarService.listCalendars()
+  })
+  ipcMain.handle('google-calendar-sync', (event, payload) => {
+    assertTrustedRenderer(event)
+    return googleCalendarService.syncCalendar(payload?.calendarId, payload)
+  })
+  ipcMain.handle('google-calendar-disconnect', event => {
+    assertTrustedRenderer(event)
+    return googleCalendarService.disconnect()
   })
 
   ipcMain.handle('save-settings', (event, data) => {

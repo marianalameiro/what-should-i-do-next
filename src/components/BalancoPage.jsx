@@ -1,28 +1,19 @@
-import { useState, lazy, Suspense } from 'react'
+import { lazy, Suspense } from 'react'
+import { BestHoursTip } from './BestHours'
 
 const StudyHours = lazy(() => import('./StudyHours'))
 const StatsPage = lazy(() => import('./StatsPage'))
 
-const SECTIONS = [
-  ['hours', '⏱️ Horas'],
-  ['stats', '📊 Estatísticas'],
-]
-
-export default function BalancoPage({ settings, onOpenCadeira, initial = 'hours' }) {
-  const [section, setSection] = useState(initial)
+export default function BalancoPage({ settings, onOpenCadeira }) {
   return (
-    <div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        {SECTIONS.map(([id, label]) => (
-          <button key={id} className={section === id ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setSection(id)}>
-            {label}
-          </button>
-        ))}
+    <div className="fade-in">
+      <div className="page-header" style={{ marginBottom: 12 }}>
+        <h1>Balanço</h1>
       </div>
+      <BestHoursTip />
       <Suspense fallback={null}>
-        {section === 'hours'
-          ? <StudyHours settings={settings} />
-          : <StatsPage settings={settings} onOpenCadeira={onOpenCadeira} />}
+        <StudyHours settings={settings} embedded />
+        <StatsPage settings={settings} onOpenCadeira={onOpenCadeira} embedded />
       </Suspense>
     </div>
   )
